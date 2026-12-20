@@ -74,7 +74,7 @@ function start() {
   const wreckage = new T.Group()
   scene.add(wreckage)
   const damage = bridgeDamage(wreckage, reduced)
-  const eject = ejection(reduced)
+  const eject = ejection(reduced, room.seats)
   const glass = room.room.getObjectByName('Forward observation glass').material.uniforms
   const cull = bridgeVisibility(room.room, room.effects.hud)
   const simplify = movementDetail(room.room, software)
@@ -158,7 +158,7 @@ function start() {
       const outside = battle.failure.outside
       prepareEncounter(renderer, glass, !!outside)
       if (battle.failure.opened) {
-        const { eye, time } = eject(camera, battle, t)
+        const { eye, time, hand } = eject(camera, battle, t, nav.seated)
         updateSpace(time, room.effects.group.visible, warp.frame, sky, warp.view)
         damage(battle)
         drawEncounter(
@@ -178,7 +178,12 @@ function start() {
           simplify(quick)
           updatePanels(time, battle, reduced)
           room.effects.update(eye, reduced ? 0 : time, nav.aperture)
-          renderer.render(scene, eye)
+          if (hand) scene.add(hand)
+          try {
+            renderer.render(scene, eye)
+          } finally {
+            if (hand) scene.remove(hand)
+          }
         }
         audioPosition(eye, nav.aperture, battle.failure.pressure)
         listenToBattle(battle, eye)

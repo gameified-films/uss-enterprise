@@ -91,7 +91,7 @@ export function response(s, reduced) {
     if (k === 'torpedo') light(tubeLight, e.point, 2.13 * Math.exp(-age * 10))
     if (k === 'shield') light(tubeLight, e.point, 2.26 * Math.exp(-age * 5))
     if (k === 'miss') light(plasmaLight, e.point, 1.21 * Math.exp(-age * 11))
-    const hull = k === 'breach' || k === 'defeat'
+    const hull = k === 'breach' || k === 'defeat' || k === 'bombard'
     const shock = k === 'shield'
     const local = k === 'secondary' && !e.local
     if (!(hull || shock || local || k === 'torpedo' || k === 'victory')) continue

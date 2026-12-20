@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
+import * as T from 'three'
+import { ejection } from '../src/combat/ejection.js'
+import { findHold } from '../src/combat/handhold.js'
 import {
   encounter,
   distance,
   limits,
   maxFaults,
   ventTime,
+  releaseTime,
   tumbleTime,
   incomingPoint,
   faultOrigin,
@@ -109,7 +113,7 @@ fresh.advance(90)
 assert.equal(s.phase, 'defeat')
 assert.equal(s.hull, 0)
 assert(s.scars.length > 1 && s.scars.length <= maxScars)
-assert.equal(s.events.length, 0)
+assert(s.events.some((e) => e.kind === 'bombard'))
 fresh.order('escape')
 fresh.order('boost')
 assert(!s.escape && !s.guard)
@@ -154,14 +158,23 @@ for (const seed of [0.3, 0.5, 0.85, 0]) {
   }
   assert.equal(f.stage, 'tumbling')
   assert(Math.abs(f.outside - f.opened - ventTime) < 1e-6)
-  assert.equal(tumbleTime, 5)
+  assert.equal(ventTime, 2.7)
+  assert.equal(tumbleTime, 8.5)
+  const atGlass = ship.breaches
   loss.advance(f.outside + tumbleTime - ship.time - 1 / 60)
   assert(!f.settled)
   assert.equal(pressure, 0)
   const count = events.length
   loss.advance(1 / 60)
   assert.equal(f.stage, 'lost')
-  assert(Math.abs(f.settled - f.outside - 5) < 1e-6)
+  assert(Math.abs(f.settled - f.outside - tumbleTime) < 1e-6)
+  assert.equal(f.rounds, 17)
+  assert.equal(ship.breaches - atGlass, 15)
+  assert.equal(ship.incoming.length, 2)
+  assert(ship.incoming.every((shot) => shot.bombard && shot.born + shot.duration > f.settled))
+  assert(f.nacelle.hit > f.outside && f.nacelle.last > f.nacelle.hit)
+  assert(!events.some((e) => e.born >= f.outside))
+  assert(ship.scars.every((scar) => scar.born > f.outside))
   const still = structuredClone(ship)
   loss.advance(10, { fire: true, x: 1 })
   assert.deepEqual(ship, still)
@@ -172,6 +185,36 @@ for (const seed of [0.3, 0.5, 0.85, 0]) {
   const batched = encounter(seed)
   batched.advance(ship.time)
   assert.deepEqual(batched.state.failure, f)
+}
+
+// Handholds are found in ship space once and survive a change of view.
+const captain = { x: 0, y: 1.626, z: 1.241, yaw: 0, pitch: -0.132, fov: 66, seated: true }
+const helm = { x: -0.994, z: -0.837, yaw: 0.079, type: 'crew' }
+const seats = [helm, { x: 0, z: 1.32, yaw: 0, type: 'captain' }]
+for (const side of [-1, 1]) {
+  const here = (x, y, z) => findHold({ x, y, z }, null, seats, side)?.kind
+  assert.equal(here(0, 2.03, 2.95), 'rail')
+  assert.equal(here(-0.994, 1.86, -0.29), 'chair')
+  assert.equal(here(0, 1.86, -0.7), 'console')
+  assert.equal(here(0, 1.71, -3.2), undefined)
+  assert.equal(findHold(helm, helm, seats, side).kind, 'console')
+  const path = ejection(false, seats)
+  const camera = new T.PerspectiveCamera(43, 16 / 9, 0.03, 30)
+  camera.position.set(0, 1.82, -2.47)
+  const f = { opened: 1, point: { x: 0.79 * side, y: 2.1, z: -6.16 } }
+  const render = (age) => path(camera, { failure: f, time: 1 + age }, 3, captain)
+  assert(render(0).eye.position.distanceTo(captain) < 1e-6)
+  const { hand } = render(0.65)
+  const anchor = hand.position.clone()
+  assert.equal(Math.sign(anchor.x), side)
+  camera.position.set(-2, 1.8, 0)
+  assert(render(1.31).hand.position.distanceTo(anchor) < 0.026)
+  for (const mesh of hand.children) {
+    assert(mesh.count <= mesh.instanceMatrix.count)
+    assert(mesh.instanceMatrix.array.every(Number.isFinite))
+  }
+  assert(!render(releaseTime + 0.5).hand)
+  assert(render(ventTime).eye.position.distanceTo(f.point) < 1e-6)
 }
 
 // Counterplay depends on time of impact. A late launch must not erase

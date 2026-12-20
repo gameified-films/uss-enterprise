@@ -90,9 +90,10 @@ try {
         for (const v of wave.getChannelData(0).subarray(a * rate, b * rate)) sum += v * v
         return Math.sqrt(sum / ((b - a) * rate))
       }
-      return [level(0.55, 0.85), level(1.05, 1.27), level(1.39, 1.54), level(2, 3)]
+      return [level(0.55, 0.85), level(1.3, 1.75), level(2.82, 3.14), level(3.55, 5.6), level(2.08, 2.49)]
     }, rate)
-    console.log('Impact, outflow, tail and vacuum levels', vent)
+    console.log('Impact, outflow, tail, vacuum and release levels', vent)
+    assert(vent[4] > 0.01)
     assert(vent[0] > vent[1] && vent[1] > 0.01 && vent[1] > vent[2] && vent[2] > 0.0001 && vent[3] < 0.0001)
     const stats = await page.evaluate(async (rate) => {
       const { combatMix } = await import('/src/combat/audio.js')

@@ -110,6 +110,14 @@ try {
         const u = room.room.getObjectByName('Forward observation glass').material.uniforms
         const f = s?.failure
         const shards = tour.scene.getObjectByName('Window splinters')
+        if (tour.scene.getObjectByName('Emergency handhold')) throw Error('Glove persisted after rendering')
+        if (f?.opened && !f.outside && s.time - f.opened > 0.25 && s.time - f.opened < 2.3) {
+          const flow = tour.scene.getObjectByName('Bridge discharge').geometry
+          const styles = flow.attributes.endStyle
+          let gusts = 0
+          for (let i = 0; i < flow.instanceCount; i++) if (styles.getW(i) === 5) gusts++
+          if (gusts < 30) throw Error('Missing suction trails')
+        }
         if (f?.opened && s.time - f.opened > 0.13) {
           if (!shards?.visible || shards.count < 90) throw Error('Missing window splinters')
         } else if (!f?.opened && shards?.visible) throw Error('Window splinters survived rematch')
@@ -374,7 +382,7 @@ try {
       assert.deepEqual(await state(), paused)
       await key('Escape')
     }
-    await step(1)
+    await step(2.45)
     const outside = await state()
     assert.equal(outside.failure.stage, 'tumbling')
     assert.equal(outside.failure.pressure, 0)
@@ -386,7 +394,10 @@ try {
     await click('#resumeGame')
     for (const k of ['1', 'e', 'b', 'j', 'i']) await key(k)
     assert.deepEqual(await state(), outside)
-    await step(outside.failure.outside + 4.97 - outside.time)
+    await step(outside.failure.outside + 3 - outside.time)
+    assert((await state()).failure.nacelle)
+    await draw('nacelle')
+    await step(outside.failure.outside + 8.47 - (await state()).time)
     assert(!(await ui('#killed')))
     await step(0.05)
     const lost = await state()

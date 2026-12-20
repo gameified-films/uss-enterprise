@@ -11,8 +11,9 @@ export const recharge = 10
 export const brace = 2.15
 export const jump = 5
 // The camera crosses the pane on the same tick the cabin empties.
-export const ventTime = 1.1
-export const tumbleTime = 5
+export const ventTime = 2.7
+export const releaseTime = 1.55
+export const tumbleTime = 8.5
 export const chargeTime = 2.75
 export const maxScars = 10
 export const maxFaults = 8
@@ -55,6 +56,29 @@ const cadence = [0.2, 0.18, 0.42, 0.23, 0.37, 0.19, 0.24, 0.44, 0.31]
 const core = { x: 0, y: 1.3, z: 12.3 }
 export const plasmaTube = { x: 0, y: -0.61, z: 12.52 }
 const wing = (side, tip) => (tip ? { x: side * 21.8, y: -1.7, z: 9.6 } : { x: side * 10.5, y: 4, z: 5 })
+
+// Seconds from crossing the pane, gun, flight time and hull coordinates.
+// The warbird rakes the bow, disables one intake and circles for a second
+// hit on its housing. Each shot has its own frozen launch position.
+const bombardment = [
+  [0.02, -1, 0.88, -6, -26],
+  [0.27, 1, 0.97, 19, -41],
+  [0.79, -1, 1.08, -39, -27],
+  [1.23, 0, 1.56, -33, 76],
+  [1.71, 1, 1.25, 44, -16],
+  [2.02, -1, 1.18, -45, -40],
+  [2.98, 1, 1.18, 23, -16],
+  [3.28, -1, 1.04, -56, -15],
+  [4.35, 0, 1.36, -19, -39],
+  [4.87, -1, 1.12, -44, -22],
+  [5.14, 1, 1.27, 42, -42],
+  [5.98, 0, 1.43, -35, 85],
+  [6.49, -1, 1.06, -51, -29],
+  [6.86, 1, 1.21, 28, -34],
+  [7.43, -1, 0.92, -15, -54],
+  [7.93, 1, 1.07, 48, -6],
+  [8.24, 0, 1.23, -26, -19],
+]
 
 // A salvo leaves its last known intercept when the green flash appears.
 // Lateral movement after that flash can slip the entire salvo.
@@ -180,6 +204,8 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
         fractured: 0,
         opened: 0,
         outside: 0,
+        rounds: 0,
+        nacelle: null,
         settled: 0,
         pressure: 1,
       }
@@ -528,6 +554,52 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
       } else if (!s.hull) end('defeat')
     }
   }
+  function bombard(f) {
+    const elapsed = s.time - f.outside
+    const ship = s.target
+    const bank = ease(2.3, tumbleTime, elapsed)
+    ship.x -= mirror * (12 * ease(0, 4, elapsed) + 79 * bank)
+    ship.y += 25 * ease(0, 5, elapsed) - 19 * bank
+    ship.z += 166 * bank - 21 * ease(0.4, 4, elapsed)
+    ship.bank = -mirror * 0.49 * Math.sin(bank * Math.PI)
+    ship.yaw = -Math.atan2(ship.x, -ship.z)
+    ship.pitch = Math.atan2(ship.y, Math.hypot(ship.x, ship.z))
+    while (f.rounds < bombardment.length && elapsed + 1e-6 >= bombardment[f.rounds][0]) {
+      const [, gun, duration, side, z] = bombardment[f.rounds++]
+      const engine = z > 70
+      const x = mirror * side
+      const point = { x, y: engine ? (z === 76 ? 1.8 : 7.7) : deck(x, z) + 0.65, z }
+      const local = gun ? wing(gun * mirror, true) : plasmaTube
+      s.incoming.push({
+        id: ++id,
+        born: s.time,
+        duration,
+        local,
+        origin: socket(ship, local),
+        point,
+        heavy: !gun,
+        engine,
+        bombard: true,
+      })
+    }
+    // The flight times differ. Resolve by impact tick even if the newest
+    // bolt overtakes an earlier one. Vacuum impacts have no sound event.
+    for (let i = s.incoming.length - 1; i >= 0; i--) {
+      const shot = s.incoming[i]
+      if (s.time - shot.born + 1e-6 < shot.duration) continue
+      s.incoming.splice(i, 1)
+      const { point, heavy, engine } = shot
+      s.breaches++
+      if (engine) {
+        f.nacelle ??= { side: Math.sign(point.x), hit: s.time }
+        f.nacelle.last = s.time
+      } else {
+        if (s.scars.length === maxScars) s.scars.shift()
+        s.scars.push({ ...point, scale: heavy ? 1.65 : 1.04, born: s.time })
+      }
+      s.events.push({ id: ++id, kind: 'bombard', shot, point, heavy, born: s.time })
+    }
+  }
   // After propulsion fails the warbird lines up on the exposed bridge. The
   // last three salvos concentrate on one pane. It only opens on actual impact.
   function finishAttack(f) {
@@ -544,12 +616,13 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
     if (f.opened) {
       const age = s.time - f.opened
       const air = Math.max(0, 1 - age / ventTime)
-      f.pressure = air * air
+      f.pressure = air * (0.86 + 0.14 * air)
       if (!f.outside && age + 1e-6 >= ventTime) {
         f.stage = 'tumbling'
         f.pressure = 0
         f.outside = s.time
       }
+      if (f.outside) bombard(f)
       if (f.outside && s.time - f.outside + 1e-6 >= tumbleTime) {
         f.stage = 'lost'
         f.settled = s.time
@@ -681,7 +754,7 @@ export function clearance(s, shot) {
   return Math.abs(s.x - shot.lock) - dangerWidth(shot)
 }
 export function impactPoint(s, shot) {
-  if (shot.glass) return shot.point
+  if (shot.glass || shot.bombard) return shot.point
   const offset = s.x - shot.lock
   const shields = s.guard > 0 || s.shield > 0
   const slip = ease(0, 15, clearance(s, shot))
@@ -703,11 +776,12 @@ export function impactPoint(s, shot) {
 // a straight path through the bow to get to the aft side. The vapor trail
 // samples this same curve with a slightly earlier flight time.
 export function incomingPoint(origin, impact, u) {
-  const flank = ease(31, 53, Math.abs(impact.x))
+  const engine = impact.z > 70
+  const flank = engine ? 0 : ease(31, 53, Math.abs(impact.x))
   const arc = Math.sin(Math.PI * u)
   return {
     x: origin.x + (impact.x - origin.x) * u + Math.sign(impact.x) * flank * arc * 34,
-    y: origin.y + (impact.y - origin.y) * u + flank * arc * 10,
+    y: origin.y + (impact.y - origin.y) * u + (engine ? 17 : flank * 10) * arc,
     z: origin.z + (impact.z - origin.z) * u,
   }
 }

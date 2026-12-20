@@ -55,7 +55,10 @@ function makeScene(renderer) {
   }
   function render(eye, s, quick, flare, reduced, wreckage) {
     if (wreckage) {
-      const { ship, sky } = orbit
+      const { ship, sky, nacelle } = orbit
+      const engine = s.failure.nacelle
+      if (engine) nacelle.value.set(engine.side, s.time - engine.hit, engine.last - engine.hit)
+      else nacelle.value.setScalar(0)
       const inside = wreckage.parent
       scene.add(wreckage)
       ship.visible = sky.visible = true

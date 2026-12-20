@@ -1,4 +1,4 @@
-import { impactPoint, incomingPoint, ventTime } from './encounter.js'
+import { impactPoint, incomingPoint, releaseTime, ventTime } from './encounter.js'
 import { phaserTakes, sample } from './foley.js'
 
 const clamp = (v) => Math.max(-0.96, Math.min(0.96, v))
@@ -249,31 +249,65 @@ export function combatMix(ctx, destination) {
         break
       }
       case 'vent': {
-        // Laminated glass gives way. Overlap the wind and plume takes
-        // through two narrowing filters as the bridge loses atmosphere.
+        // One sharp fracture followed by distinct fragments of laminate.
+        // Keep the low structural layer separate from the air at the ears.
         const direction = clamp((point.x - earX) * rightX * 0.52 + (point.z - earZ) * rightZ * 0.23)
-        voice('splinter', 0.8, 1.74, direction, 0.018, room)
-        voice('splinter', 0.47, 2.21, -direction, 0.087, room, 0)
-        voice('collapse', 0.39, 0.74, -direction, 0.28, room)
-        voice('vent', 0.5, 0.69, direction, 0.12, room, 2)
+        voice('shear', 0.55, 1.16, direction, 0.014, room, 1)
+        voice('splinter', 0.69, 1.77, direction, 0.023, room, 0)
+        voice('piston', 0.49, 0.66, 0, 0.033, pressure)
+        voice('tail', 0.38, 0.67, -direction * 0.21, 0.093, pressure)
+        voice('collapse', 0.36, 0.69, -direction, 0.37, room, 2)
+        voice('vent', 0.46, 0.69, direction, 0.12, room, 2)
+        for (const [delay, gain, speed] of [
+          [0.087, 0.34, 2.1],
+          [0.19, 0.21, 1.41],
+          [0.57, 0.13, 1.78],
+          [0.86, 0.17, 1.22],
+          [1.25, 0.18, 1.73],
+          [1.77, 0.29, 1.37],
+          [2.1, 0.22, 1.95],
+        ]) {
+          const from = random() * 1.84 - 0.92
+          const chip = voice('splinter', gain, speed, from, delay, room, delay > 0.4 ? 2 : 1)
+          chip?.stereo.pan.setTargetAtTime(direction, when + delay, 0.058)
+        }
+        // Slipping metal, then one last rush as the deck falls away.
+        voice('collapse', 0.28, 0.59, -direction, releaseTime - 0.45, room, 1)
+        voice('splinter', 0.36, 1.34, direction * 0.6, releaseTime - 0.04, room, 0)
+        voice('collapse', 0.41, 1.19, -direction * 0.72, releaseTime + 0.073, room, 0)
+        voice('pass', 0.32, 0.79, direction, releaseTime + 0.27, room, 1)?.stereo.pan.setTargetAtTime(
+          -direction,
+          when + releaseTime + 0.28,
+          0.125,
+        )
         for (const sign of [-1, 1]) {
           const air = ctx.createBiquadFilter()
           air.type = sign === 1 ? 'bandpass' : 'lowpass'
-          air.Q.value = sign === 1 ? 0.64 : -2
-          air.frequency.setValueAtTime(sign === 1 ? 3900 : 2450, when)
-          air.frequency.exponentialRampToValueAtTime(sign === 1 ? 870 : 285, when + ventTime)
+          const high = sign === 1
+          air.Q.value = high ? 0.82 : -2
+          const hz = air.frequency
+          hz.setValueAtTime(high ? 4300 : 1050, when)
+          hz.exponentialRampToValueAtTime(high ? 1100 : 370, when + 0.52)
+          hz.exponentialRampToValueAtTime(high ? 2300 : 710, when + 1.19)
+          hz.exponentialRampToValueAtTime(high ? 840 : 448, when + releaseTime)
+          hz.exponentialRampToValueAtTime(high ? 3700 : 1630, when + 2.09)
+          hz.exponentialRampToValueAtTime(high ? 550 : 215, when + ventTime)
           air.connect(room)
-          for (let i = 0; i < 2; i++) {
-            const delay = 0.035 + i * 0.32 + random() * 0.046
-            const speed = (sign === 1 ? 1.18 : 0.91) - i * 0.089
-            const place = direction * (0.8 - 0.13 * i) + sign * (0.35 + 0.08 * i)
-            const v = voice('vent', 1, speed, place, delay, air, sign === 1 ? 0 : 1)
+          for (let i = 0; i < 4; i++) {
+            const delay = [0.032, 0.52, 1.09, 1.71][i] + random() * 0.072
+            const speed = (high ? 0.91 : 0.62) + random() * 0.21
+            const place = direction * 0.32 + sign * (i % 2 ? -0.71 : 0.64)
+            const v = voice('vent', 1, speed, place, delay, air, high ? 0 : 1)
             if (!v) continue
             const level = v.volume.gain
             const at = when + delay
             level.setValueAtTime(0, at)
-            level.linearRampToValueAtTime(sign === 1 ? 0.76 : 0.59, at + 0.145)
-            level.setTargetAtTime(0, at + 0.64, 0.22)
+            level.linearRampToValueAtTime(
+              (high ? 0.78 : 0.84) * (i === 3 ? 1.61 : 1),
+              at + (i === 0 ? 0.1 : 0.21),
+            )
+            level.setTargetAtTime(0, at + 0.64, 0.23)
+            v.stereo.pan.setTargetAtTime(-place * 0.78, at + 0.09, 0.26)
           }
         }
         break

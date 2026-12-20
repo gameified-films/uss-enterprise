@@ -23,7 +23,7 @@ function live(scene, mesh, name) {
 
 function discharge(scene) {
   const geometry = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(2, 2))
-  const capacity = 2880
+  const capacity = 4256
   const attribute = (name) => {
     const a = new T.InstancedBufferAttribute(new Float32Array(4 * capacity), 4)
     geometry.setAttribute(name, a.setUsage(T.DynamicDrawUsage))
@@ -80,6 +80,12 @@ function discharge(scene) {
           float v=noise(p)*.52+.31*noise(p*2.25)+.17*noise(p*5.);
           a=(1.-smoothstep(.02,.9,r))*smoothstep(.2,.78,v);
           c*=.44+.64*v;
+        }else if(mode>4.5){
+          // White condensation in a crosswind. A soft sheet and two
+          // narrow filaments travel together, tapering into the jet.
+          float h=abs(xy.y);
+          float core=exp(-h*h*98.)+.38*exp(-pow(abs(xy.y-.37)*8.,2.));
+          a=(1.-smoothstep(.66,1.,abs(xy.x)))*(.35*exp(-h*h*2.8)+.69*core);
         }else if(mode>3.5){
           vec2 p=xy*vec2(2.,6.)+vTint.rg*51.;
           float mist=.54*noise(p)+.3*noise(p*2.)+.16*noise(p*4.);
@@ -160,7 +166,7 @@ function cladding(scene, glass = false) {
   })
   const mesh = live(
     scene,
-    new T.InstancedMesh(geometry, material, 512),
+    new T.InstancedMesh(geometry, material, glass ? 572 : 824),
     glass ? 'Window splinters' : 'Bridge wreckage',
   )
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -320,14 +326,53 @@ function suction(p, center, u, curve) {
     z: p.z + (center.z - p.z) * k,
   }
 }
+// Successive gusts start behind the command chair, at the console banks
+// and at floor level. Sample each ribbon along one path in ship space.
+function gusts(f, age, put, metal, reduced) {
+  const density = (1 - Math.pow(1 - f.pressure, 3)) * (reduced ? 0.49 : 1)
+  for (let i = 0; i < (reduced ? 123 : 374); i++) {
+    const sign = i % 2 ? 1 : -1
+    const seed = (i * 0.618034) % 1
+    const k = (i * 0.37671) % 1
+    const depth = (i * 0.517758) % 1
+    const low = i % 3 === 0
+    const source = low
+      ? { x: sign * (0.27 + 1.98 * k), y: 0.29 + 0.66 * seed, z: 0.28 + 2.19 * depth }
+      : { x: sign * (0.13 + 4.27 * k), y: 0.22 + 2.07 * seed, z: 1.1 + 3.89 * depth }
+    const drift = Math.sin(i * 41.34)
+    const end = add(f.point, 0.54 * drift, 0.47 * Math.cos(i * 6.43), 0.009)
+    const start = ((i * 0.32689) % 1) * 2.17 - 0.11
+    const duration = 0.58 + 0.41 * ((i * 0.8771) % 1)
+    const u = (age - start) / duration
+    if (u <= 0 || u > 1.25) continue
+    const path = (t) => suction(source, end, t, drift * 0.74)
+    let head = path(Math.min(1, u))
+    if (i % 4 !== 0 && u < 1) {
+      const size = (0.028 + 0.153 * k * k) * ease(0, 0.08, u)
+      metal.piece(head, size, 0.006, size * 0.37, i + 9 * u, 15 * u, 7 * u, seed * 0.7)
+    }
+    for (let j = 1; j <= 6; j++) {
+      const t = u - j * 0.048
+      if (t >= 1) continue
+      if (t <= 0) break
+      const tail = path(t)
+      const width = (0.035 + 0.105 * seed * seed) * (1.1 - 0.41 * t)
+      const strength = (0.235 + 0.52 * k) * Math.sin((Math.PI * j) / 7) * density * ease(0, 0.12, t)
+      put(tail, head, width, [0.67, 0.86, 1], strength, 5)
+      head = tail
+    }
+  }
+}
+
 function outflow(f, age, put, metal, reduced) {
+  gusts(f, age, put, metal, reduced)
   const center = f.point
   const flow = Math.sqrt(f.pressure)
   const flash = Math.exp(-age * 5) * (reduced ? 0.21 : 1)
   put(add(center, 0, 0, 0.06), add(center, 0, 0, 0.06), 1.5, white, flash * 2, 1)
   // Distribute starts throughout the room, with a short initial cloud
   // just inside the pane, then a thinning wake of suspended particles.
-  const count = reduced ? 120 : 510
+  const count = reduced ? 155 : 792
   for (let i = 0; i < count; i++) {
     const plume = i % 4 === 1
     const burst = i % 3 === 0
@@ -369,7 +414,7 @@ function outflow(f, age, put, metal, reduced) {
 // A compression wave throws the glazing inward briefly. The escaping air
 // carries it back through the torn pane, then each facet coasts and spins.
 function shatter(point, age, shards, reduced) {
-  for (let i = 1; i <= (reduced ? 95 : 390); i++) {
+  for (let i = 1; i <= (reduced ? 132 : 570); i++) {
     const a = i * 2.39996
     const c = Math.cos(a),
       d = Math.sin(a)
@@ -382,7 +427,9 @@ function shatter(point, age, shards, reduced) {
     // the observer. A few overtake, others trail against the wreck.
     const trailing = i % 3 === 0
     const spread = 0.2 + 1.55 * ((i * 0.23871) % 1)
-    const flight = trailing ? Math.max(0, age - 0.81 - 0.26 * ((i * 0.38121) % 1)) : Math.max(0, t - 0.16)
+    const flight = trailing
+      ? Math.max(0, age - (ventTime - 0.29) - 0.26 * ((i * 0.38121) % 1))
+      : Math.max(0, t - 0.16)
     const p = ballistic(
       point,
       flight * ease(0, trailing ? 0.14 : 0.36, flight),
@@ -434,8 +481,8 @@ export function bridgeDamage(scene, reduced) {
       for (const f of fragments) {
         const a = t - f.start
         if (a < 0) continue
-        const delay = 0.06 * (1 + Math.cos(f.speed))
-        const duration = f.width > 0.11 ? 0.86 + (0.1 * f.phase) / 6.28 : 0.43 + (0.51 * f.phase) / 6.28
+        const delay = 0.76 * (1 + Math.cos(f.speed))
+        const duration = f.width > 0.11 ? 1.01 + (0.15 * f.phase) / 6.28 : 0.59 + (0.55 * f.phase) / 6.28
         const spread = f.width > 0.11 ? 0.21 : 1
         const sweep = Math.max(0, (vent - delay) / duration)
         const free = Math.max(0, vent - delay - duration)

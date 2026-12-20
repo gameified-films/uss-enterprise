@@ -24,6 +24,7 @@ export function* orbitView(renderer, scene, uniforms) {
   ship.scale.setScalar(70 / 27.1)
   ship.position.y = -11.35
   const camera = new T.PerspectiveCamera(44, 1, 1.5, 4200)
+  const nacelle = { value: new T.Vector3() }
   const cache = new Map()
   const grain = `
     uniform sampler2D uGrain;
@@ -36,6 +37,7 @@ export function* orbitView(renderer, scene, uniforms) {
       const m = new T.ShaderMaterial({
         uniforms: {
           ...uniforms,
+          nacelle,
           paint: { value: mat.map },
           pigment: { value: mat.color },
           metal: { value: mat.userData.metal },
@@ -59,6 +61,7 @@ export function* orbitView(renderer, scene, uniforms) {
           uniform vec3 pigment;
           uniform float metal,emission,mapped,battleTime;
           uniform bool collector;
+          uniform vec3 nacelle;
           uniform int wounds;
           #define MAX_SCARS ${maxScars}
           uniform vec4 scars[MAX_SCARS];
@@ -108,7 +111,20 @@ export function* orbitView(renderer, scene, uniforms) {
               col+=vec3(.17,.27,.47)*(.39*rings+.21*current+.75*vanes);
               col+=vec3(.45,.76,.97)*pow(max(0.,1.-r),4.);
             }
-            if(P.y>-10.2 && P.z<0.){
+            if(nacelle.x*P.x>16. && P.z>65.) {
+              float age=nacelle.y, blown=step(.01,nacelle.z);
+              vec3 q=P-vec3(nacelle.x*33.,1.,79.);
+              float d=length(q*vec3(1.,.88,.57));
+              float grain=fog(P.xz*3.+P.y).g;
+              float cut=d+3.*grain-9.-blown*3.4;
+              float surge=.5+.5*sin(12.*age+grain*2.);
+              float heat=exp(-abs(cut)*.69)*(.44+.65*surge);
+              col*=mix(.18,.85,smoothstep(0.,7.,cut));
+              if(collector)col*=.09+.36*surge*exp(-age);
+              col+=vec3(.96,.19,.034)*(heat+.47*step(cut,0.)*grain*grain);
+              if(blown>.5 && cut<-.7)discard;
+            }
+            if(P.y>-10.2 && length(P.xz)<71.){
               float hull=1.;
               breakPlating(P.xz,col,hull);
               if(hull<.5)discard;
@@ -165,5 +181,5 @@ export function* orbitView(renderer, scene, uniforms) {
   scene.add(sky)
   if (renderer.extensions.has('KHR_parallel_shader_compile')) renderer.compileAsync(scene, camera)
   ship.visible = sky.visible = false
-  return { ship, sky }
+  return { ship, sky, nacelle }
 }

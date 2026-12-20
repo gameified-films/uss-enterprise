@@ -191,7 +191,7 @@ function wreckage(scene) {
         gl_FragColor=vec4(c,1.);
       }`,
   })
-  const mesh = new T.InstancedMesh(geo, mat, 280)
+  const mesh = new T.InstancedMesh(geo, mat, 640)
   mesh.frustumCulled = false
   // Allocate the per-instance attribute even before the first breach.
   mesh.setColorAt(0, new T.Color())
@@ -215,7 +215,7 @@ function wreckage(scene) {
       const angle = Math.atan2(scar.x, -scar.z)
       const radius = Math.hypot(scar.x, scar.z)
       const span = scar.scale
-      for (let i = 0; i < 12 && mesh.count < 280; i++) {
+      for (let i = 0; i < 12 && mesh.count < mesh.instanceMatrix.count; i++) {
         const h = seed + i * 3.72
         const side = i % 2 ? 1 : -1
         const a = angle + side * (0.045 + 0.03 * rand(h)) * span
@@ -238,7 +238,7 @@ function wreckage(scene) {
       }
     },
     piece(p, a, seed, size, heat) {
-      if (mesh.count >= 280 || size <= 0.001) return
+      if (mesh.count >= mesh.instanceMatrix.count || size <= 0.001) return
       obj.position.copy(p)
       obj.rotation.set(a * (2.1 + rand(seed) * 6), a * 3.66 + seed, seed + a * (rand(seed + 41) - 0.5) * 11)
       obj.scale.set(size, size * (0.15 + 0.44 * rand(seed + 1)), size * (0.32 + 0.54 * rand(seed + 2)))
@@ -390,6 +390,86 @@ export function effects(scene, model) {
     }
     spray(at, t, id, panels ? (fast ? 64 : 107) : 27, Math.min(scale * 15, 45), amber, panels ? 21 : 0)
   }
+  // A hot core, then a separate pressure front tears sheets of plating
+  // outwards. The larger pieces cool in flight and survive the fireball.
+  function blowout(e, age) {
+    const { point: at, heavy, id, shot } = e
+    const size = shot.engine ? 2.38 : heavy ? 1.92 : 1.23
+    burst(at, age, id, size, true)
+    if (age > 0.18) {
+      const other = point(
+        at,
+        shot.engine ? Math.sign(at.x) * 3 : -Math.sign(at.x) * 6,
+        2.8,
+        shot.engine ? 5 : 2.1,
+      )
+      burst(other, age - 0.18, id + 173, size * 0.64)
+    }
+    const wave = 1 - ease(0.03, 0.74, age)
+    if (wave > 0) {
+      glow(at, size * (2 + age * 28), shot.engine ? blue : amber, 0.31 * wave * dim, 2)
+      glow(at, size * 17, amber, 0.66 * wave * dim)
+    }
+    if (age > 4.6) return
+    for (let i = 0; i < (fast ? 19 : 32); i++) {
+      const h = id * 113 + i * 8.73
+      const t = age - 0.115 * rand(h)
+      if (t <= 0) continue
+      const theta = rand(h + 1) * Math.PI * 2
+      const life = 2.14 + rand(h + 2) * 2.45
+      const fade = 1 - ease(life * 0.75, life, t)
+      if (!fade) continue
+      const speed = 6 + rand(h + 3) * 16
+      const vx = Math.cos(theta) * speed
+      const vy = 3 + rand(h + 4) * speed
+      const vz = Math.sin(theta) * speed
+      const p = point(at, vx * t, vy * t, vz * t)
+      const heat = Math.exp(-t * (0.91 + rand(h + 5)))
+      const scale = (0.31 + 2.5 * rand(h + 6) ** 3) * size * fade
+      debris.piece(p, t, h, scale, heat)
+      glow(p, scale * 2.1, amber, 0.61 * heat * fade)
+      if (i % 3 === 0) {
+        const tail = Math.min(0.29, t)
+        line(point(p, -vx * tail, -vy * tail, -vz * tail), p, 0.064 * size, amber, heat * 1.97, 4)
+      }
+    }
+  }
+
+  function failingDrive(engine, t) {
+    const { side, hit, last } = engine
+    const at = { x: side * 33, y: 1.4, z: 76 }
+    const age = t - hit
+    const damage = last > hit ? 1.55 : 1
+    const surge = 0.73 + 0.16 * Math.sin(age * 10) + 0.11 * Math.sin(age * 21)
+    glow(at, 21, amber, 0.85 * surge * damage)
+    glow(at, 31, amber, streak * 0.58 * surge, 3, 1.7)
+    // Luminous coolant jets alternate with arcs on the ripped cowling.
+    for (let i = 0; i < 23; i++) {
+      const h = rand(i + 10)
+      const a = (age * (0.57 + 0.39 * h) + rand(i + 1)) % 1
+      if (a > age) continue
+      const q = point(at, side * ((i % 2 ? 1 : -1) * h * 8 + 7 * a), 4 + a * (12 + 7 * h), 9 * a - 3)
+      const color = i % 3 === 0 ? blue : amber
+      glow(q, damage * 4.5 * (1 - a), color, 1.06 * (1 - a))
+      line(point(q, -side * 1.7, -3, -2), q, 0.16, color, 0.81 * (1 - a))
+      if (i % 3 === 1) fire.add(q, damage * (3 + h * 3.4), a * 0.81, 12 + i * 6.21)
+    }
+    if (dim > 0.5)
+      for (let i = 0; i < 3; i++) {
+        let a = point(at, side * (i * 4 - 6), 4, -4)
+        for (let j = 1; j <= 8; j++) {
+          const seed = Math.floor(age * 16) * 37 + i * 22 + j
+          const b = point(
+            at,
+            side * (i * 4 - 6 + j * 0.7 + 2 * rand(seed)),
+            3 + rand(seed + 53) * 4,
+            -5 + j * 1.7,
+          )
+          line(a, b, 0.27, blue, 0.86 * surge)
+          a = b
+        }
+      }
+  }
   function projectile(a, b, u, color, size, mode) {
     // A pulse has a finite physical length. The head alone reaches the
     // target at impact. The much fainter exhaust traces the previous path.
@@ -532,6 +612,7 @@ export function effects(scene, model) {
     for (const e of s.events) {
       const age = t - e.born
       const at = e.point
+      if (e.kind === 'bombard') blowout(e, age)
       if (e.kind === 'phaser' && age < 0.29) {
         const strength = Math.exp(-age * 13.3) * dim
         glow(at, 10, red, 1.34 * strength)
@@ -612,6 +693,10 @@ export function effects(scene, model) {
     if (s.failure?.outside) {
       const age = t - s.failure.outside
       for (const side of [-1, 1]) {
+        if (s.failure.nacelle?.side === side) {
+          failingDrive(s.failure.nacelle, t)
+          continue
+        }
         const inlet = { x: side * 33, y: -1.6, z: 74 }
         glow(inlet, 19, blue, 0.32)
         glow(inlet, 29, blue, 0.36 * flare, 3, 1.4)
