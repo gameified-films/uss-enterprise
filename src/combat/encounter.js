@@ -14,6 +14,7 @@ export const jump = 5
 export const ventTime = 2.7
 // Nine ticks from the shattered pane to the sloped flight console.
 export const consoleDelay = 9 / 60
+export const crossDelay = 10 / 60
 export const releaseTime = 1.55
 export const tumbleTime = 8.5
 export const chargeTime = 2.75

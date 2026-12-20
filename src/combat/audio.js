@@ -1,4 +1,4 @@
-import { consoleDelay, impactPoint, incomingPoint, releaseTime, ventTime } from './encounter.js'
+import { consoleDelay, crossDelay, impactPoint, incomingPoint, releaseTime, ventTime } from './encounter.js'
 import { phaserTakes, sample } from './foley.js'
 
 const clamp = (v) => Math.max(-0.96, Math.min(0.96, v))
@@ -263,7 +263,10 @@ export function combatMix(ctx, destination) {
         if (event.console) {
           const { x, z } = event.console
           const at = clamp((x - earX) * rightX * 0.59 + (z - earZ) * rightZ * 0.35)
-          voice('crush', 0.54, 0.82, at, consoleDelay, room, 1)
+          voice('crush', 0.67, 0.71, at, consoleDelay, room, 1)
+          voice('piston', 0.58, 0.59, at * 0.27, consoleDelay + 0.035, pressure, 2)
+          voice('tail', 0.52, 0.65, at * 0.17, consoleDelay + 0.117, pressure, 1)
+          voice('shear', 0.43, 1.1, -at, consoleDelay + crossDelay, room, 2)
           voice('arc', 0.33, 0.96, at, consoleDelay + 0.038, room, 0)
           voice('conduit', 0.31, 0.84, at, consoleDelay + 0.21, room, 1)
         }

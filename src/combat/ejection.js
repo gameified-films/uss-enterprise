@@ -65,8 +65,8 @@ export function ejection(reduced, seats = []) {
       const impact = age - consoleDelay
       if (!reduced && impact > 0 && impact < 0.34) {
         const kick = Math.sin(impact * 28) * Math.exp(-impact * 12) * (1 - ease(0.24, 0.34, impact))
-        eye.rotateX(0.052 * kick)
-        eye.rotateZ(side * 0.037 * kick)
+        eye.rotateX(0.095 * kick)
+        eye.rotateZ(side * 0.062 * kick)
       }
       if (hold) {
         const tension =
@@ -84,7 +84,7 @@ export function ejection(reduced, seats = []) {
         if (hold.kind === 'armrest') aim.z -= 0.082 * strain
         eye.lookAt(aim)
         if (!reduced) eye.rotateZ(side * tension * (0.048 + 0.008 * Math.sin(32 * age)))
-        eye.quaternion.slerp(look, 1 - tension * ease(0.28, 0.78, age))
+        eye.quaternion.slerp(look, 1 - tension * ease(0.52, 1.02, age))
       }
     } else {
       eye.position.copy(ballistic(f.point, seconds))

@@ -1,5 +1,13 @@
 import * as T from 'three'
-import { consoleDelay, faultOrigin, impactPoint, incomingPoint, maxFaults, socket } from './encounter.js'
+import {
+  consoleDelay,
+  crossDelay,
+  faultOrigin,
+  impactPoint,
+  incomingPoint,
+  maxFaults,
+  socket,
+} from './encounter.js'
 
 // Glazing, bridge spill and recoil read the same short history.
 // XYZ = local point, W = irradiance. One slot per light type keeps the
@@ -24,23 +32,71 @@ export const damageLights = {
 export const puncture = /* glsl */ `
   uniform vec4 consoleHit;
   uniform float consoleGlow;
+  float charHash(vec3 i){
+    i=fract(i*vec3(.1091,.0973,.1127));
+    i+=dot(i,i.zxy+31.63);
+    return fract((i.x+i.y)*i.z);
+  }
+  float ashNoise(vec3 p){
+    vec3 i=floor(p),f=fract(p);
+    f=f*f*(3.-2.*f);
+    return mix(
+      mix(mix(charHash(i),charHash(i+vec3(1,0,0)),f.x),
+          mix(charHash(i+vec3(0,1,0)),charHash(i+vec3(1,1,0)),f.x),f.y),
+      mix(mix(charHash(i+vec3(0,0,1)),charHash(i+vec3(1,0,1)),f.x),
+          mix(charHash(i+vec3(0,1,1)),charHash(i+1.),f.x),f.y), f.z);
+  }
   vec3 tornConsole(vec3 color,vec3 p){
     if(consoleHit.w<0.)return color;
     vec3 q=p-consoleHit.xyz;
     float r2=dot(q,q);
     float age=consoleHit.w;
-    color+=vec3(.95,.22,.018)*(.12+color)*consoleGlow/(1.+1.8*r2);
-    if(r2>1.2 || abs(q.y)>.29)return color;
-    float grain=fract(47.3*fract(dot(floor(p*215.),vec3(.043,.219,.837))));
-    vec2 uv=q.xz*vec2(2.57,4.4);
+    float side=sign(consoleHit.x);
+    vec3 flame=vec3(1.,.231,.042)*consoleGlow;
+    vec3 origin=q+vec3(side*.47,-.61,-.42);
+    float bounce=1./(1.+.29*dot(origin,origin));
+    color+=flame*(.064+.48*color)*bounce;
+    if(age<.025 || r2>46.)return color;
+    // Soot follows the broad pressure front, then the ceiling jet.
+    // Project the same irregular boundary on chairs, floor, lamps
+    // and instrument glass in deck coordinates, without a screen decal.
+    vec3 delta=q*vec3(.83,1.23,.93)+vec3(.42*side,0.,-.14);
+    float depth=length(delta);
+    float crown=smoothstep(2.32,3.1,p.y);
+    vec3 jet=vec3(q.x+.44*side,q.y-2.44,q.z+1.1)*vec3(.92,1.31,.72);
+    float range=min(depth,mix(10.,length(jet)+.57,crown));
+    float wake=smoothstep(.82,1.98,p.y)*smoothstep(2.21,4.16,-q.z);
+    range-=wake*2.25;
+    float propagation=smoothstep(.025,.38,age);
+    if(range>4.5*propagation+.25)return color;
+    float grain=charHash(floor(p*226.));
+    float n=.625*ashNoise(p*2.53)+.35*ashNoise(p*10.4)+.025*grain;
+    float streaks=sin(21.*atan(delta.z,delta.x)+5.1*n);
+    float radius=range+1.92*(n-.5)+.17*streaks;
+    float soot=1.-smoothstep(1.03,3.73,radius+3.7*(1.-propagation));
+    vec3 charred=vec3(.007,.004,.005)+vec3(.071,.057,.052)*pow(n,3.);
+    charred+=color*(.029+.096*n)+.075*flame*bounce;
+    color=mix(color,charred,clamp(soot*1.27,0.,1.));
+    // Broken, glowing seams fade to blued metal along the char boundary.
+    float cooled=exp(-age*1.14);
+    float seam=1.-smoothstep(.002,.022,abs(n-.77+.064*streaks));
+    color+=vec3(1.,.126,.008)*cooled*soot*seam*(.21+.7*grain);
+    if(abs(q.y)>.34)return color;
+    bool secondary=q.x*side < -1.22;
+    if(secondary){
+      q+=vec3(2.15*side,.022,-.075);
+      age-=${crossDelay};
+    }
+    if(dot(q,q)>2.2 || age<0.)return color;
+    vec2 uv=secondary ? q.xz*vec2(2.29,4.4) : (q.xz+vec2(.14*side,0.))*vec2(1.39,2.94);
     float theta=atan(uv.y,uv.x);
-    float tears=.08*sin(theta*7.)+.046*cos(theta*18.)+.095*grain;
+    float tears=.115*sin(theta*7.)+.063*cos(theta*18.)+.098*grain;
     float d=length(uv)+tears;
     float border=d-.87*smoothstep(0.,.09,age);
     if(border<0. && q.y+.187*q.z>-.128 )discard;
-    float ash=(1.-smoothstep(.05,1.47,border+.24*grain))*smoothstep(0.,.094,age);
+    float ash=(1.-smoothstep(.05,1.17,border+.18*grain))*smoothstep(0.,.094,age);
     color=mix(color,vec3(.009,.006,.006)+.02*grain+color*.055,ash);
-    float rim=exp(-abs(border)*12.)*(.2+grain)*exp(-age*.53);
+    float rim=exp(-abs(border)*12.)*(.6+grain)*exp(-age*.52)*smoothstep(0.,.075,age);
     return color+vec3(1.5,.2,.009)*rim;
   }
 `
@@ -86,7 +142,10 @@ export function response(s, reduced) {
     if (Math.abs(hit.w) < 1e-6) hit.w = 0
     if (hit.w >= 0)
       damageLights.consoleGlow.value =
-        (reduced ? 0.35 : 1) * (4.4 * Math.exp(-5 * hit.w) + 0.65 * Math.exp(-1.23 * hit.w))
+        (reduced ? 0.32 : 1) *
+        (3.92 * Math.exp(-4.7 * hit.w) +
+          1.93 * Math.exp(-Math.abs(hit.w - 0.24) * 6.8) +
+          0.89 * Math.exp(-1.28 * hit.w))
   }
   damageLights.blackout.value = f ? Math.min(0.45, 0.12 + f.strikes * 0.047) + 0.55 * (1 - f.pressure) : 0
   if (!s) return

@@ -3,7 +3,7 @@ import * as T from 'three'
 // Advect folds of noise through expanding shells. One quad per knot of
 // burning gas. Premultiplied output can add light AND blot out stars as
 // the cooler sheath overtakes the flame.
-export function fireballs(scene) {
+export function fireballs(scene, interior = false) {
   const capacity = 112
   const geo = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(2, 2))
   geo.instanceCount = 0
@@ -29,6 +29,7 @@ export function fireballs(scene) {
   noise.needsUpdate = true
   const mat = new T.ShaderMaterial({
     uniforms: { noiseField: { value: noise } },
+    defines: interior ? { INTERIOR: 1 } : {},
     transparent: true,
     premultipliedAlpha: true,
     depthWrite: false,
@@ -68,6 +69,11 @@ export function fireballs(scene) {
         gas+=vec3(.94,.219,.047)*smoothstep(.06,.5,heat);
         gas+=vec3(.28,.51,.26)*smoothstep(.49,.94,heat);
         gas+=vec3(.4,.44,.56)*smoothstep(.8,1.24,heat);
+        #ifdef INTERIOR
+          // Retain hot orange folds as overlapping lobes fill the cabin.
+          gas=gas/(1.+gas*vec3(.5,.97,1.38))*vec3(1.16,1.18,1.14);
+          gas+=vec3(.17,.32,.39)*smoothstep(.99,1.39,heat);
+        #endif
         float cover=mask*life;
         gl_FragColor=vec4(gas*cover,.89*cover);
       }`,

@@ -112,11 +112,33 @@ try {
         const shards = tour.scene.getObjectByName('Window splinters')
         const fire = tour.scene.getObjectByName('Console fire')
         const since = f?.opened ? s.time - f.opened : -1
+        const injury = tour.scene.getObjectByName('Peripheral injury')
+        if (since > 0.38 && since < 3.5) {
+          if (!injury?.visible || injury.material.depthTest || injury.material.depthWrite)
+            throw Error('Missing injury at screen edge')
+          const { side, strength } = injury.material.uniforms
+          if (side.value !== Math.sign(f.point.x) || !(strength.value > 0 && strength.value < 1.2))
+            throw Error('Incorrect injury direction or opacity')
+          if (matchMedia('(prefers-reduced-motion: reduce)').matches && strength.value > 0.55)
+            throw Error('Reduced motion injury too strong')
+        }
+        if ((since < 0.16 || since > 4.75) && injury?.visible) throw Error('Stale injury')
         if (since > 0.35 && since < 0.73) {
           if (!fire?.visible || !fire.geometry.instanceCount) throw Error('Missing interior blast')
           const centers = fire.geometry.attributes.centerSize
           if (Math.abs(centers.getX(0) - f.console.x) > 0.55 || centers.getZ(0) < f.console.z)
             throw Error('Blast missed flight console')
+          let left = 0,
+            right = 0,
+            top = 0
+          for (let i = 0; i < fire.geometry.instanceCount; i++) {
+            const x = centers.getX(i),
+              radius = centers.getW(i)
+            left = Math.min(left, x - radius)
+            right = Math.max(right, x + radius)
+            top = Math.max(top, centers.getY(i) + radius)
+          }
+          if (left > -0.65 || right < 0.65 || top < 2.4) throw Error('Blast did not reach across helm')
         }
         if ((since < 0.14 || since > 1.6) && fire?.visible) throw Error('Stale console fire')
         if (since > 0.05 && since < 0.14) {
@@ -141,6 +163,16 @@ try {
         }
         if (f?.opened && s.time - f.opened > 0.13) {
           if (!shards?.visible || shards.count < 90) throw Error('Missing window splinters')
+          if (since > 0.38 && since < 0.7) {
+            const matrix = shards.instanceMatrix.array
+            let edges = 0
+            for (let i = 0; i < shards.count; i++) {
+              const x = matrix[i * 16 + 12],
+                z = matrix[i * 16 + 14]
+              if (Math.abs(x) > 2.15 && Math.abs(z - f.point.z) < 0.58) edges |= x > 0 ? 1 : 2
+            }
+            if (edges !== 3) throw Error('Fracture did not extend across both halves of the glass')
+          }
         } else if (!f?.opened && shards?.visible) throw Error('Window splinters survived rematch')
         const tear = u.rupture.value
         if (f?.fractured) {

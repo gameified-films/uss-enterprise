@@ -1,8 +1,9 @@
 import * as T from 'three'
 import { ballistic } from './ejection.js'
 import { ease } from '../course.js'
-import { consoleDelay, faultOrigin, ventTime } from './encounter.js'
+import { consoleDelay, crossDelay, faultOrigin, ventTime } from './encounter.js'
 import { fireballs } from './fire.js'
+import { injury } from './injury.js'
 import { deckY, helmZ, level } from '../deck.js'
 import { span, glassZ } from '../layout.js'
 
@@ -147,6 +148,10 @@ function cladding(scene, glass = false) {
     vertexShader: `
       varying vec3 col;
       varying float opacity;
+      #ifndef SHARD
+        varying vec2 surface;
+        varying float fragmentID;
+      #endif
       void main(){
         vec3 n=normalize(mat3(instanceMatrix)*normal);
         float sun=max(0.,dot(n,normalize(vec3(-.3,.63,-.81))));
@@ -157,22 +162,44 @@ function cladding(scene, glass = false) {
           float edge=1.-abs(dot(n,dir));
           float key=pow(max(0.,dot(n,normalize(dir+vec3(-.57,.67,-.44)))),19.);
           float glint=.32*sun+edge*edge+.28*instanceColor.r;
-          col=vec3(.034,.14,.23)*(.5+sun)+vec3(.24,.62,.9)*glint+vec3(1.3,1.,.73)*key;
-          opacity=min(.96,.36+glint*.67+key);
+          col=vec3(.015,.042,.068)*(.5+sun)+vec3(.22,.42,.59)*glint+vec3(1.3,1.,.73)*key;
+          opacity=min(.96,.18+glint*.58+key);
+        #else
+          surface=position.xz;
+          fragmentID=floor(1.e4*length(instanceMatrix[0].xyz)+.5)*.01;
         #endif
         gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
       }`,
     fragmentShader: `
       varying vec3 col;
       varying float opacity;
+      #ifndef SHARD
+        varying vec2 surface;
+        varying float fragmentID;
+      #endif
       void main(){
         gl_FragColor=vec4(col,opacity);
+        #ifndef SHARD
+          // Ragged laminate, bright exposed edges and fine circuit traces
+          // travel in fragment coordinates as each strip turns.
+          vec2 p=surface;
+          float id=fragmentID*5.37;
+          float channel=fract(id);
+          float join=abs(p.x-.16*p.y);
+          float cut=.423-join+.107*sin(7.*p.y+id)+.046*cos(23.*p.y+id)+.033*sin(61.*p.y);
+          if(cut<0.)discard;
+          float edge=1.-smoothstep(.0,.036,cut);
+          float bar=step(.81,fract(p.y*14.+id))*step(.5,channel);
+          float groove=smoothstep(.39,.42,abs(p.y));
+          gl_FragColor.rgb*=.49+.46*channel+.35*groove-.43*bar;
+          gl_FragColor.rgb+=vec3(.17,.148,.123)*(edge*(.42+channel)+.28*groove);
+        #endif
         #include <colorspace_fragment>
       }`,
   })
   const mesh = live(
     scene,
-    new T.InstancedMesh(geometry, material, glass ? 572 : 824),
+    new T.InstancedMesh(geometry, material, glass ? 1032 : 1100),
     glass ? 'Window splinters' : 'Bridge wreckage',
   )
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -420,18 +447,25 @@ function outflow(f, age, put, metal, reduced) {
 // A compression wave throws the glazing inward briefly. The escaping air
 // carries it back through the torn pane, then each facet coasts and spins.
 function shatter(point, age, shards, reduced) {
-  for (let i = 1; i <= (reduced ? 132 : 570); i++) {
+  for (let i = 1; i <= (reduced ? 264 : 1024); i++) {
     const a = i * 2.39996
     const c = Math.cos(a),
       d = Math.sin(a)
-    const radius = 0.95 * Math.sqrt((i * 0.32472) % 1)
-    const t = age - radius * 0.112
+    // Launch the plug first. The wider sheet breaks out across the
+    // bowed surface, with the rim splinters the last to peel away.
+    const radius = Math.sqrt((i * 0.32472) % 1)
+    const trailing = i % 7 === 0
+    const plug = i % 4 === 1 && !trailing
+    const reach = trailing ? 0.96 + 0.094 * Math.sin(a * 8 + i) : radius
+    const x = plug ? point.x + radius * c * 0.57 : 0.48 * point.x + 3.37 * reach * c
+    const y = plug ? point.y + radius * d * 0.54 : 1.736 + 1.39 * reach * d
+    if (y < 0.43 || y > 2.965) continue
+    const t = age - (plug ? radius * 0.054 : 0.052 + reach * 0.254)
     if (t < 0) continue
-    const size = 0.034 + 0.235 * ((i * 0.75131) % 1) ** 3
+    const size = 0.032 + (trailing ? 0.23 : plug ? 0.21 : 0.46) * ((i * 0.75131) % 1) ** 3
     const speed = (i * 0.5893) % 1
     // The last edge pieces peel free late enough to stay alongside
     // the observer. A few overtake, others trail against the wreck.
-    const trailing = i % 3 === 0
     const spread = 0.2 + 1.55 * ((i * 0.23871) % 1)
     const flight = trailing
       ? Math.max(0, age - (ventTime - 0.29) - 0.26 * ((i * 0.38121) % 1))
@@ -443,11 +477,136 @@ function shatter(point, age, shards, reduced) {
       trailing ? spread * d : 7.2 * d,
       trailing ? 4.2 - 8.4 * speed : 17 - 31 * speed,
     )
-    p.x += (trailing ? 1.02 : radius) * c
-    p.y += (trailing ? 1.02 : radius) * d * 0.83
-    p.z += 0.056 + Math.sin(Math.min(Math.PI, t * 9.3)) * (trailing ? 0.13 : 0.2 + speed * 1.63)
-    const spin = (trailing ? flight : t) * (reduced ? 2 : 5 + speed * 8)
-    shards.piece(p, size, 0.023, size * (0.48 + speed), a + spin, spin * 0.65 - i, d + spin * 0.51, speed)
+    p.x += x - point.x
+    p.y += y - point.y
+    p.z +=
+      glassZ(x) - point.z + 0.044 + Math.sin(Math.min(Math.PI, t * 8.1)) * (trailing ? 0.15 : 0.3 + speed * 2)
+    const spin = (trailing ? flight + 0.015 * Math.sin(t * 11 + i) : t) * (reduced ? 2 : 5 + speed * 8)
+    shards.piece(
+      p,
+      size,
+      0.023,
+      size * (0.48 + speed),
+      1.56 + spin,
+      spin * 0.65 - x * 0.071,
+      a + spin * 0.51,
+      speed,
+    )
+  }
+}
+
+// A short pressure wave rolls across both stations. The hot gas mushrooms
+// against the ceiling before the outflow pulls the cooler smoke forward.
+function flashover(hit, t, fire, put, glow, metal, reduced) {
+  const side = Math.sign(hit.x)
+  const dim = reduced ? 0.45 : 1
+  const broken = t - crossDelay
+  const opposite = add(hit, -side * 2.15, -0.022, 0.075)
+  if (t < 1.45) {
+    // Keep the ignition knot at the wound as the leading lobes expand.
+    fire.add(add(hit, 0, 0.18, 0.03), 0.91 * ease(0, 0.1, t), t / 1.13, 0.92)
+    for (let i = 1; i <= (reduced ? 21 : 47); i++) {
+      const seed = (i * 0.618034) % 1
+      const drift = Math.cos(i * 4.32)
+      const cross = i % 3 === 0
+      const start = cross ? 0.113 + 0.17 * seed : 0.015 + 0.14 * seed
+      const u = (t - start) / (0.84 + 0.31 * ((i * 0.413) % 1))
+      if (u <= 0 || u >= 1) continue
+      const expand = 1 - (1 - u) ** 5
+      const lift = 0.11 + (cross ? 0.38 : 1.13) * expand
+      const p = add(
+        hit,
+        side * (cross ? -1.8 + 0.88 * drift : 1.46 * drift - 0.55) * expand,
+        lift + expand * (seed - 0.5) * 1.05,
+        (0.13 + 1.2 * ((i * 0.821) % 1)) * expand - 3.1 * u * u,
+      )
+      const size = (cross ? 0.79 : 1.17) * (0.44 + 0.7 * seed) * (0.16 + 0.91 * expand)
+      fire.add(p, size * (reduced ? 0.79 : 1), u, i * 2.741)
+    }
+    const wave = Math.exp(-Math.max(0, t - 0.14) * 4.6)
+    const core = add(hit, -side * 0.73, 0.57, 0.55)
+    glow(core, 3.8, hot, dim * 0.45 * wave)
+    // Blow the opposite power coupler and shower the command well.
+    if (broken > 0) {
+      const p = add(opposite, 0, 0.113, 0)
+      glow(p, 1.14, arc, dim * 2.1 * Math.exp(-broken * 8))
+      for (let i = 1; i <= (reduced ? 31 : 136); i++) {
+        const k = (i * 0.617) % 1
+        const a = broken - 0.16 * k * k
+        if (a < 0 || a > 0.66) continue
+        const end = (h) =>
+          add(
+            p,
+            side * Math.sin(i * 1.98) * 4.48 * h,
+            (1.5 + 6.3 * k) * h - 8.1 * h * h,
+            (0.44 + 4.53 * ((i * 0.357) % 1)) * h - 4.4 * h * h,
+          )
+        const strength = dim * (1 - ease(0.05, 0.66, a))
+        put(end(Math.max(0, a - 0.043)), end(a), 0.012, i % 5 ? hot : arc, 1.9 * strength)
+      }
+    }
+  }
+  // The second rupture opens the other display and tears live wires
+  // through the front of its casing. Their free ends stream forward.
+  if (broken > 0) {
+    const tear = ease(0, 0.18, broken)
+    metal.piece(add(opposite, 0, -0.11, 0), 0.83, 0.026, 0.47, 0.174, 0, 0, 0.01)
+    for (let i = -3; i <= 3; i++) {
+      const bend = Math.cos(3.46 * i)
+      const heat = (0.49 + 0.21 * bend) * Math.exp(-0.81 * broken)
+      const contact = add(opposite, 0.092 * i, 0.057 * tear, 0.088 * bend)
+      metal.piece(contact, 0.053, 0.018, 0.183, 1.31 * tear * bend, 0.23 * i, -0.2 * i, 0.07, heat)
+      glow(contact, 0.128, hot, heat * dim)
+      if (i % 2) continue
+      let p = add(contact, 0, 0, 0.028)
+      const length = tear * (0.041 + 0.013 * Math.cos(i * 3))
+      for (let j = 0; j < 9 && length > 0; j++) {
+        const angle = 0.61 + 0.24 * j + 0.23 * bend + (reduced ? 0 : 0.17 * Math.sin(9 * t + i + 0.51 * j))
+        const y = length * Math.cos(angle),
+          z = -length * Math.sin(angle)
+        metal.piece(
+          add(p, 0, y / 2, z / 2),
+          0.013,
+          length * 1.12,
+          0.013,
+          -angle,
+          0,
+          0,
+          0.024,
+          j === 8 ? heat : 0,
+        )
+        p = add(p, 0, y, z)
+      }
+      glow(p, 0.083, arc, heat * dim * 1.39)
+      for (let j = 0; j < 4; j++) {
+        const u = (broken * 2.75 + j * 0.25 + 1.1 + i * 0.174) % 1
+        const spark = (a) => add(p, side * (0.17 * j - 0.28) * a, 0.87 * a * (1 - a), -1.4 * a * a)
+        put(spark(Math.max(0, u - 0.074)), spark(u), 0.008, j ? hot : arc, dim * heat * (1 - u) * 2.4)
+      }
+    }
+  }
+  // The overhead lining buckles on the struck side. A row of torn
+  // hanging ribs stays visible after the incandescent gases have vented.
+  const drop = ease(0.12, 0.52, t)
+  if (!drop) return
+  const heat = Math.exp(-1.15 * t)
+  for (let i = -5; i <= 5; i++) {
+    const x = hit.x + i * 0.198
+    // Anchor each strip to the forward lip of the ceiling cove.
+    const z = -Math.sqrt((3.92 * span) ** 2 - x * x)
+    const length = drop * (0.31 + 0.21 * Math.cos(i * 5.51))
+    const crease = Math.sin(i * 8) * 0.39
+    const p = { x, y: 3.22 - length * 0.39, z: z - length * 0.22 }
+    metal.piece(p, 0.146, length, 0.024, 0.53, 0.13 * i, crease, 0.033, heat * 0.18)
+    const tip = add(p, crease * 0.45 * length, -0.41 * length, -0.23 * length)
+    glow(tip, 0.19, hot, dim * heat * 1.61)
+    if (reduced || t > 1.89) continue
+    for (let j = 1; j <= 7; j++) {
+      const u = (t - 0.16 - ((j * 0.752 + i * 0.43 + 8) % 1) * 1.14) * 1.8
+      if (u <= 0 || u >= 1) continue
+      const spray = (h) => add(tip, 0.54 * Math.sin(j * i + j) * h, -1.76 * h * h, -1.13 * h * h)
+      put(spray(Math.max(0, u - 0.064)), spray(u), 0.009, hot, 2.15 * (1 - u))
+    }
   }
 }
 
@@ -468,8 +627,8 @@ function penetration(f, age, put, glow, metal, fire, reduced) {
     const tail = at(ease(0.121, 0.35, age))
     const power = dim * (1 - ease(0.012, 0.2, t))
     const green = [0.07, 1, 0.34]
-    put(tail, head, 0.29, green, 0.98 * power, 6)
-    glow(head, 0.72, green, 1.46 * power)
+    put(tail, head, 0.53, green, 1.18 * power, 6)
+    glow(head, 1.09, green, 1.95 * power)
     for (let i = 1; i < 9; i++) {
       const p = at(i / 9)
       const a = age - (i / 9) * consoleDelay
@@ -480,19 +639,24 @@ function penetration(f, age, put, glow, metal, fire, reduced) {
   const rise = ease(0, 0.13, t)
   const burn = Math.exp(-1.06 * t)
   if (!f.outside) {
-    glow(hit, 1.32, hot, dim * (1.12 * burn + 1.61 * Math.exp(-t * 8)))
+    glow(hit, 2.37, hot, dim * (0.68 * burn + 1.43 * Math.exp(-t * 8)))
     glow(hit, 0.43, white, 0.61 * burn)
     // Under the peeled display, expose a charred cavity and its bus bars.
-    metal.piece(add(hit, 0, -0.145, 0), 0.82, 0.034, 0.44, 0.184, -side * 0.1, 0, 0.013)
-    for (let i = -3; i <= 3; i++) {
-      const p = add(hit, i * 0.079, -0.102, 0.016 * Math.sin(i * 2))
+    metal.piece(add(hit, -side * 0.17, -0.145, 0), 1.38, 0.034, 0.61, 0.184, -side * 0.1, 0, 0.013)
+    for (let i = -5; i <= 5; i++) {
+      const p = add(hit, i * 0.118 - side * 0.15, -0.102, 0.016 * Math.sin(i * 2))
       metal.piece(p, 0.021, 0.029, 0.34, 0.18, 0.14 * i, 0, 0.16, burn * (0.4 + 0.34 * Math.sin(3 * i)))
       const bend = rise * (0.51 + 0.42 * Math.sin(11 * i + 4))
-      const length = 0.063 + 0.105 * (0.5 + 0.5 * Math.sin(5 * i + 2))
-      const lip = add(hit, i * 0.094, 0.014 + bend * length * 0.46, 0.183 + 0.042 * Math.cos(i * 4))
+      const length = 0.11 + 0.19 * (0.5 + 0.5 * Math.sin(5 * i + 2))
+      const lip = add(
+        hit,
+        i * 0.126 - side * 0.14,
+        0.014 + bend * length * 0.46,
+        0.276 + 0.06 * Math.cos(i * 4),
+      )
       metal.piece(
         lip,
-        0.064 + 0.021 * Math.sin(i * 2),
+        0.096 + 0.037 * Math.sin(i * 2),
         0.009,
         length,
         0.18 + bend * 1.83,
@@ -512,26 +676,12 @@ function penetration(f, age, put, glow, metal, fire, reduced) {
         put(add(p, 0, -0.04, 0.11 * a), p, 0.007, i % 2 ? arc : hot, charge * (1 - a) * 1.7)
       }
     }
-    // A rolling fireball grows toward the aft seats. Venting air draws
-    // its cooling edge back towards the hole.
-    for (let i = 0; i < (reduced ? 8 : 19); i++) {
-      const seed = (i * 0.617) % 1
-      const u = (t - seed * 0.23) / (0.71 + 0.46 * ((i * 0.417) % 1))
-      if (u < 0 || u >= 1) continue
-      const spread = 0.26 + 0.74 * Math.sin(u * Math.PI)
-      const p = add(
-        hit,
-        Math.sin(i * 2.4) * 0.53 * spread,
-        0.05 + u * (0.7 + seed * 0.79),
-        (0.34 + seed) * Math.sin(u * 3.6) - u * u * 1.03,
-      )
-      fire.add(p, (0.23 + 0.46 * seed) * spread * (reduced ? 0.71 : 1), u, i * 3.137 + 0.29)
-    }
+    flashover(hit, t, fire, put, glow, metal, reduced)
   }
   // Ripped strips and hot fragments have an initial inward velocity.
   // After that impulse the same pressure jet takes them out through
   // the glass and they coast alongside the observer.
-  for (let i = 1; i <= (reduced ? 32 : 114); i++) {
+  for (let i = 1; i <= (reduced ? 68 : 204); i++) {
     const h = (i * 0.618034) % 1,
       k = (i * 0.28351) % 1,
       spin = Math.sin(i * 43.82)
@@ -547,18 +697,18 @@ function penetration(f, age, put, glow, metal, fire, reduced) {
       ? ballistic(f.point, flight, spin * 3, 5 * (k - 0.5), 8 * (h - 0.5))
       : add(
           suction(hit, f.point, u, 0.72 * spin),
-          (spin * 1.4 - side * 0.45) * lift,
-          (0.21 + 1.26 * k) * lift,
-          (0.88 + 3.05 * h) * lift,
+          (spin * 2.61 - side * 0.79) * lift,
+          (0.068 + 1.54 * k) * lift,
+          (0.88 + 3.48 * h) * lift,
         )
     const heat = Math.exp(-elapsed * (2.4 + 2 * h))
     if (loose) {
-      const w = 0.044 + 0.235 * h ** 3
+      const w = 0.038 + 0.204 * h ** 3
       metal.piece(
         p,
         w,
-        0.014 + w * 0.046,
-        w * (0.26 + 0.55 * k),
+        0.008 + w * 0.055,
+        w * (0.21 + 0.55 * k),
         elapsed * spin * 9,
         i + elapsed * 5,
         elapsed * 8,
@@ -571,9 +721,9 @@ function penetration(f, age, put, glow, metal, fire, reduced) {
     const back = 4 * trail * (1 - 2 * u + trail)
     const tail = add(
       p,
-      (-spin * 1.4 + side * 0.45) * back,
-      (-0.21 - 1.26 * k) * back - trail,
-      (-0.88 - 3.05 * h) * back + 6 * u * trail,
+      (-spin * 2.61 + side * 0.79) * back,
+      (-0.068 - 1.54 * k) * back - trail,
+      (-0.88 - 3.48 * h) * back + 6 * u * trail,
     )
     put(tail, p, 0.009 + 0.013 * h, i % 6 ? hot : arc, 2.13 * heat * dim)
     glow(p, 0.052 + 0.082 * k, hot, heat * dim)
@@ -585,11 +735,13 @@ export function bridgeDamage(scene, reduced) {
   let metal,
     shards,
     fire,
+    wound,
     light,
     active = false
   return (s) => {
     if (!s?.faults.length) {
       if (active) {
+        wound?.(-1, 1)
         metal.finish()
         light.finish()
         shards?.finish()
@@ -607,11 +759,13 @@ export function bridgeDamage(scene, reduced) {
     const vent = s.failure?.opened ? s.time - s.failure.opened : -1
     const air = s.failure?.pressure ?? 1
     if (vent >= 0 && !fire) {
-      fire = fireballs(scene)
+      wound = injury(scene, reduced)
+      fire = fireballs(scene, true)
       fire.mesh.name = 'Console fire'
       fire.mesh.layers.enable(1)
       fire.mesh.renderOrder = 20
     }
+    wound?.(vent, s.failure ? Math.sign(s.failure.point.x) : 1)
     fire?.begin()
     if (vent >= 0) {
       shards ??= cladding(scene, true)
@@ -703,7 +857,7 @@ export function bridgeDamage(scene, reduced) {
         )
       }
       glow(source, 0.78, arc, 2.1 * pop * factor)
-      for (const { p, q, width } of cracks) put(p, q, width, [0.031, 0.056, 0.085], 0.78, 3)
+      if (vent < 0.1) for (const { p, q, width } of cracks) put(p, q, width, [0.031, 0.056, 0.085], 0.78, 3)
       for (let i = 0; i < 3; i++) {
         const k = t * (8 + i) + i
         const r = 0.18 + 0.13 * i

@@ -178,10 +178,14 @@ function start() {
           simplify(quick)
           updatePanels(time, battle, reduced)
           room.effects.update(eye, reduced ? 0 : time, nav.aperture)
+          const hud = room.effects.hud
+          const showHUD = hud.visible
+          hud.visible = false
           if (hand) scene.add(hand)
           try {
             renderer.render(scene, eye)
           } finally {
+            hud.visible = showHUD
             if (hand) scene.remove(hand)
           }
         }

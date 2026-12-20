@@ -1,5 +1,5 @@
 import { spill } from './space.js'
-import { breaker, damageLights, scorched } from './combat/response.js'
+import { breaker, damageLights, puncture, scorched } from './combat/response.js'
 import { alertLamps } from './combat/exterior.js'
 import * as T from 'three'
 
@@ -145,6 +145,31 @@ const fragmentShader = /* glsl */ `
 `
 
 let probe, white
+// Deck tiles, light strips and the ceiling diffuser are self-lit. Let
+// their circuits darken with the blast and leave soot on the glass.
+function damageLamp(shader) {
+  shader.uniforms.consoleHit = damageLights.consoleHit
+  shader.uniforms.consoleGlow = damageLights.consoleGlow
+  shader.vertexShader =
+    'varying vec3 lampPoint;\n' +
+    shader.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      '#include <worldpos_vertex>\n lampPoint = (modelMatrix * vec4(transformed,1.)).xyz;',
+    )
+  shader.fragmentShader =
+    'varying vec3 lampPoint;\n' +
+    puncture +
+    shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `if(consoleHit.w>=0.){
+        float dim=smoothstep(.067,.48,consoleHit.w);
+        outgoingLight*=mix(vec3(1.),vec3(.27,.16,.116),dim);
+        outgoingLight=tornConsole(outgoingLight,lampPoint);
+      }
+      #include <opaque_fragment>`,
+    )
+}
+
 export function applyFinishes(root, size = 1) {
   probe ??= new T.CubeTextureLoader().load([
     './optics/rt.webp',
@@ -160,8 +185,22 @@ export function applyFinishes(root, size = 1) {
   const cache = new Map()
   root.traverse((o) => {
     if (o.material?.uniforms?.cabin) o.material.uniforms.cabin.value = probe
-    if (!o.isMesh || !o.material.isMeshStandardMaterial) return
+    if (!o.isMesh) return
     const m = o.material
+    if (
+      m.isMeshBasicMaterial &&
+      !m.transparent &&
+      m.onBeforeCompile === T.Material.prototype.onBeforeCompile
+    ) {
+      if (!cache.has(m)) {
+        const fixture = m.clone()
+        fixture.onBeforeCompile = damageLamp
+        cache.set(m, fixture)
+      }
+      o.material = cache.get(m)
+      return
+    }
+    if (!m.isMeshStandardMaterial) return
     if (!cache.has(m)) {
       const shader = new T.ShaderMaterial({
         uniforms: {

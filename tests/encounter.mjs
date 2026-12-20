@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import { injury } from '../src/combat/injury.js'
 import { ejection, turnTime } from '../src/combat/ejection.js'
 import { damageLights, response } from '../src/combat/response.js'
 import { driftNacelle } from '../src/combat/nacelle.js'
@@ -276,6 +277,32 @@ for (const seed of [0.3, 0.85]) {
       assert(reduced ? sweep === 0 : sweep > 2.8 && sweep < 3.1)
       assert(reduced ? angle < 0.0001 : angle > 0.3 && angle < 0.75)
     }
+}
+
+// Edge marks begin after the console hit, stay still on pause and
+// disappear before the first nacelle strike, even across skipped frames.
+for (const reduced of [false, true]) {
+  const debris = new T.Group()
+  const apply = injury(debris, reduced)
+  const mask = debris.getObjectByName('Peripheral injury')
+  const { strength, side } = mask.material.uniforms
+  for (const sign of [-1, 1]) {
+    apply(consoleDelay, sign)
+    assert.equal(mask.visible, false)
+    apply(0.53, sign)
+    assert.equal(side.value, sign)
+    assert(mask.visible && strength.value > 0 && strength.value <= (reduced ? 0.55 : 1.15))
+    const peak = strength.value
+    apply(0.53, sign)
+    assert.equal(strength.value, peak)
+    apply(ventTime, sign)
+    assert(mask.visible && strength.value < peak)
+    apply(ventTime + 2.8, sign)
+    assert(!mask.visible && !strength.value)
+    apply(-1, sign)
+    assert.equal(mask.visible, false)
+  }
+  assert.equal(debris.children.length, 1)
 }
 
 // Handholds are found in ship space once and survive a change of view.
