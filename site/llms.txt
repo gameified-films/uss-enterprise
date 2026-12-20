@@ -7,7 +7,7 @@
 - [Agent and contributor guide](/AGENTS.md) — setup commands, scene ideas, code map, media and checks
 - [Kharon source on GitHub](https://github.com/gameified-films/uss-enterprise/tree/dev-beta) — use dev-beta for the combat version and main for the original walkthrough
 - [Kharon controls](https://github.com/gameified-films/uss-enterprise/blob/dev-beta/README.md#kharon-battle-on-dev-beta) — choose Auto battle or press K to delegate, tap a station to take it over, use B to switch bridge views and H to hide controls
-- [Kharon damage](https://github.com/gameified-films/uss-enterprise/blob/dev-beta/AGENTS.md#work-on-the-kharon-beta) — the warbird keeps firing after the bridge vents. Check the grab and release, airflow, debris, sound, both nacelle hits during the 8.5-second flight and the frozen result from both views.
+- [Kharon damage](https://github.com/gameified-films/uss-enterprise/blob/dev-beta/AGENTS.md#work-on-the-kharon-beta) — the warbird keeps firing after the bridge vents. Check the grab and release, airflow, debris, sound, the slow bank facing the Enterprise, the nacelle breaking free on its second hit and the freeze after 8.5 seconds in space.
 - [Create a fork](https://github.com/gameified-films/uss-enterprise/fork) — work in a feature branch in your own fork
 - [Contribution guide](https://github.com/gameified-films/uss-enterprise/blob/dev-beta/CONTRIBUTING.md) — credit and review process
 - [Game recordings](/films/) — opening, bridge entry and both takes of the warp to Vesper

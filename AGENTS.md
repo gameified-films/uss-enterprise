@@ -34,7 +34,7 @@ Keep the warbird’s model and weapon sockets on the same scale. The impulse gri
 
 At zero hull, `end('defeat')` disables orders. Continue the fixed simulation through the warbird’s final salvos. `failure.point` anchors the last impacts, cracked glass and venting debris in both views. The heavy impact on the glass starts a 2.7-second pressure drop. Keep the ambient bed, gusts and combat mix tied to pressure. Drop the tactical feed back to the captain’s chair. On foot, check reach once when the pane opens. Use `releaseTime` to let go of a nearby handhold. Skip the grab in open space.
 
-At `failure.outside` the same debris continues into the exterior scene in `src/combat/orbit.js`. Resolve the warbird’s continuing fire from each launch position on the simulation clock. Keep these impacts silent. The first nacelle hit darkens the collector and the second tears open the casing. Freeze at `failure.settled`, exactly 510 simulation ticks (8.5 seconds) after crossing the glass. Use a stable reverse view for reduced motion. Test pause during ejection, loss on foot, both end buttons and rematch cleanup.
+At `failure.outside` the same debris continues into the exterior scene in `src/combat/orbit.js`. Resolve the warbird’s continuing fire from each launch position on the simulation clock. Keep these impacts silent. Keep the bridge in frame during the slow bank. The first nacelle hit darkens the collector. The second sets `failure.nacelle.severed` and tears the engine from the pylon. Use the same ship-space transform from `src/combat/nacelle.js` for the detached engine, its damage and its lights. Restore the docked transforms for the next battle. Freeze at `failure.settled`, exactly 510 simulation ticks (8.5 seconds) after crossing the glass. Use a stable reverse view for reduced motion. Test pause during ejection, loss on foot, both end buttons and rematch cleanup.
 
 The game builds its combat sounds from the measured pitch and energy in `src/combat/contours.json`. For example, E06 provides the phaser bursts and D03 provides the structural rumble. The layer names and time ranges are in `scripts/drive/combat.py`. This optional analysis tool needs separately supplied references. Normal builds and tests use the checked-in measurements. Keep reference recordings, film audio, dialogue and music out of the combat bank.
 
@@ -58,7 +58,7 @@ Choose **Enter bridge**. From Sol press **2**, **E**, **[**, **J**. Steer with *
 | Course, warp effects and ship motion | `src/course.js`, `src/warp.js`, `src/inertia.js`, `src/drive.glsl`, `src/strain.js` |
 | Windshield charts and approach angles | `src/viewer.js`, `src/hologram.js`, `src/approach.js` |
 | Kharon encounter and seated controls | `src/combat/encounter.js`, `src/combat/command.js`, `src/combat/command.css` |
-| Ejection, orbital view and freeze | `src/combat/ejection.js`, `src/combat/handhold.js`, `src/combat/orbit.js`, `src/main.js` |
+| Ejection, orbital view and freeze | `src/combat/ejection.js`, `src/combat/handhold.js`, `src/combat/orbit.js`, `src/combat/nacelle.js`, `src/main.js` |
 | Bridge damage, lighting and recoil | `src/combat/bridge-damage.js`, `src/combat/response.js`, `src/flight-pass.js` |
 | Warbird, fire and fragments | `src/combat/raider.js`, `src/combat/effects.js`, `src/combat/fire.js` |
 | Glass, projectile depth and damage | `src/combat/exterior.js`, `src/combat/damage.glsl`, `src/combat/plating.js` |

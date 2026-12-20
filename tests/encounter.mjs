@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { ejection } from '../src/combat/ejection.js'
+import { driftNacelle } from '../src/combat/nacelle.js'
 import { findHold } from '../src/combat/handhold.js'
 import {
   encounter,
@@ -161,6 +162,9 @@ for (const seed of [0.3, 0.5, 0.85, 0]) {
   assert.equal(ventTime, 2.7)
   assert.equal(tumbleTime, 8.5)
   const atGlass = ship.breaches
+  loss.advance(f.outside + 3 - ship.time)
+  assert(f.nacelle.hit > f.outside)
+  assert.equal(f.nacelle.severed, 0)
   loss.advance(f.outside + tumbleTime - ship.time - 1 / 60)
   assert(!f.settled)
   assert.equal(pressure, 0)
@@ -172,7 +176,8 @@ for (const seed of [0.3, 0.5, 0.85, 0]) {
   assert.equal(ship.breaches - atGlass, 15)
   assert.equal(ship.incoming.length, 2)
   assert(ship.incoming.every((shot) => shot.bombard && shot.born + shot.duration > f.settled))
-  assert(f.nacelle.hit > f.outside && f.nacelle.last > f.nacelle.hit)
+  assert(f.nacelle.severed > f.nacelle.hit)
+  assert(f.settled - f.nacelle.severed > 3)
   assert(!events.some((e) => e.born >= f.outside))
   assert(ship.scars.every((scar) => scar.born > f.outside))
   const still = structuredClone(ship)
@@ -185,6 +190,59 @@ for (const seed of [0.3, 0.5, 0.85, 0]) {
   const batched = encounter(seed)
   batched.advance(ship.time)
   assert.deepEqual(batched.state.failure, f)
+}
+
+// Both breach directions keep the bridge in frame while the damaged
+// engine separates as one rigid body. Check every tick and reuse the
+// matrix across restarts to catch stale transforms.
+const drift = new T.Matrix4()
+for (const seed of [0.3, 0.85]) {
+  const game = encounter(seed)
+  game.advance(120)
+  const f = game.state.failure
+  const engine = f.nacelle
+  const { side } = engine
+  assert.equal(side, -Math.sign(f.point.x))
+  const center = new T.Vector3(side * 33, 0, 132)
+  const intake = new T.Vector3(side * 33, 1, 88)
+  const tail = new T.Vector3(side * 33, 0, 220)
+  const docked = new T.Matrix4()
+  assert(driftNacelle(null, f.outside, drift).equals(docked))
+  assert(driftNacelle(engine, engine.severed, drift).equals(docked))
+  for (const aspect of [390 / 844, 1, 16 / 9, 3])
+    for (const reduced of [false, true]) {
+      const path = ejection(reduced)
+      const camera = new T.PerspectiveCamera(55, aspect)
+      let previous,
+        angle = 0,
+        distance = 0
+      for (let i = 0; i <= 510; i++) {
+        const time = f.outside + i / 60
+        const { eye } = path(camera, { time, failure: f }, time)
+        const target = new T.Vector3().project(eye)
+        assert(Math.abs(target.x) < 0.24 && Math.abs(target.y) < 0.42 && Math.abs(target.z) < 1)
+        if (previous) {
+          const delta = previous.angleTo(eye.quaternion)
+          assert(delta < 0.0025)
+          angle += delta
+        }
+        previous = eye.quaternion.clone()
+        if (time < engine.severed) continue
+        driftNacelle(engine, time, drift)
+        const moved = center.clone().applyMatrix4(drift)
+        const a = intake.clone().applyMatrix4(drift),
+          b = tail.clone().applyMatrix4(drift)
+        assert(Math.abs(a.distanceTo(b) - intake.distanceTo(tail)) < 1e-6)
+        assert(moved.distanceTo(center) >= distance)
+        distance = moved.distanceTo(center)
+        for (const tip of [a, b]) {
+          tip.project(eye)
+          assert(Math.abs(tip.x) < 0.91 && Math.abs(tip.y) < 0.93 && Math.abs(tip.z) < 1)
+        }
+      }
+      assert(distance > 45)
+      assert(reduced ? angle < 0.0001 : angle > 0.3 && angle < 0.75)
+    }
 }
 
 // Handholds are found in ship space once and survive a change of view.

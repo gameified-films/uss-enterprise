@@ -435,11 +435,50 @@ export function effects(scene, model) {
     }
   }
 
-  function failingDrive(engine, t) {
-    const { side, hit, last } = engine
-    const at = { x: side * 33, y: 1.4, z: 76 }
+  // A short-lived arc between the torn contacts gives way to cooling
+  // fragments. The stump stays fixed while the socket moves with the pod.
+  function splitPylon(side, age, drift) {
+    const root = { x: side * 31, y: -10.8, z: 102 }
+    const socket = new T.Vector3(side * 33, -8, 102).applyMatrix4(drift)
+    const charge = (1 - ease(0.41, 1.18, age)) * dim
+    glow(root, 16, amber, 0.4 + charge)
+    glow(socket, 11, blue, 0.26 + 1.5 * charge)
+    if (charge > 0 && dim > 0.5) {
+      const seed = Math.floor(age * 18) * 27
+      let a = root
+      for (let i = 1; i <= 11; i++) {
+        const b = lerp(root, socket, i / 11)
+        if (i < 11) {
+          b.x += rand(seed + i) * 3 - 1.5
+          b.y += rand(seed + i + 12) * 4 - 2
+        }
+        line(a, b, 0.32, blue, 1.96 * charge)
+        a = b
+      }
+    }
+    for (let i = 0; i < (fast ? 17 : 34); i++) {
+      const h = 153 + i * 5
+      const t = age - 0.4 * rand(h)
+      if (t < 0) continue
+      const vx = side * (1 + rand(h + 1) * 15),
+        vy = 2 + rand(h + 2) * 7,
+        vz = rand(h + 3) * 22 - 13
+      const p = point(root, vx * t, vy * t, vz * t)
+      const heat = Math.exp(-t * (0.43 + rand(h + 4) * 0.8))
+      const color = i % 4 ? amber : blue
+      if (i % 3 === 0) debris.piece(p, t, h, 0.59 + rand(h) * 1.65, heat)
+      glow(p, 3.3, color, heat)
+      const dt = Math.min(0.21, t)
+      line(point(p, -vx * dt, -vy * dt, -vz * dt), p, 0.12, color, heat * 1.8, 4)
+    }
+  }
+
+  function failingDrive(engine, t, drift) {
+    const { side, hit, severed } = engine
+    if (severed) splitPylon(side, t - severed, drift)
+    const at = new T.Vector3(side * 33, 1.4, severed ? 91 : 76).applyMatrix4(drift)
     const age = t - hit
-    const damage = last > hit ? 1.55 : 1
+    const damage = severed ? 1.41 : 1
     const surge = 0.73 + 0.16 * Math.sin(age * 10) + 0.11 * Math.sin(age * 21)
     glow(at, 21, amber, 0.85 * surge * damage)
     glow(at, 31, amber, streak * 0.58 * surge, 3, 1.7)
@@ -514,7 +553,7 @@ export function effects(scene, model) {
       glow(a, size * 18, color, power * streak * 1.7, 3, size)
     }
   }
-  return function draw(s, cam, flare, quick = false, reduced = false) {
+  return function draw(s, cam, flare, quick = false, reduced = false, drift) {
     fast = quick
     streak = flare
     dim = reduced ? 0.29 : 1
@@ -694,7 +733,7 @@ export function effects(scene, model) {
       const age = t - s.failure.outside
       for (const side of [-1, 1]) {
         if (s.failure.nacelle?.side === side) {
-          failingDrive(s.failure.nacelle, t)
+          failingDrive(s.failure.nacelle, t, drift)
           continue
         }
         const inlet = { x: side * 33, y: -1.6, z: 74 }

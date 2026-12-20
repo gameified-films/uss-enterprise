@@ -40,9 +40,7 @@ export function ejection(reduced, seats = []) {
     const u = Math.min(1, age / ventTime)
     const side = Math.sign(f.point.x)
     const seconds = f.outside ? Math.min(tumbleTime, time - f.outside) : 0
-    const t = seconds / tumbleTime
     const pitch = reduced ? 0 : -0.16
-    const depression = camera.aspect < 0.8 ? 0.55 : 0.605
     eye.aspect = camera.aspect
     eye.near = 0.018
     eye.far = 720
@@ -74,28 +72,24 @@ export function ejection(reduced, seats = []) {
       }
     } else {
       eye.position.copy(ballistic(f.point, seconds))
-      if (reduced) {
-        // Stable reverse view with the same trajectory and time of impact.
-        eye.rotation.set(-depression, Math.PI - side * 0.18, 0, 'YXZ')
-      } else {
-        // End-over-end rotation, precession and a separate axial roll.
-        // Evaluate absolute angles so no frame delta is lost at the cut.
-        const spin = Math.PI * t
-        const flip = ease(0, 2.46, seconds)
-        const turn = ease(3.22, 6.69, seconds)
-        const sweep = ease(2.96, 4.98, seconds) - ease(4.98, 6.58, seconds)
-        const arc = 0.16 * (1 - turn) + depression * turn
-        const roll = 3 * Math.PI * t + 0.23 * Math.sin(4 * spin)
-        eye.rotation.set(
-          pitch * (1 - flip) +
-            (-Math.PI + arc) * flip +
-            0.26 * Math.sin(spin * 3) * (1 - turn) -
-            0.09 * sweep,
-          side * (-0.18 * flip - 2 * Math.PI * turn + 0.96 * sweep + 0.17 * Math.sin(5 * spin)),
-          side * (0.258 + roll),
-          'YXZ',
-        )
-      }
+      // Cut on the flying glass to look back along the escape vector.
+      // Keep a gentle bank about that sightline. Leave space below the
+      // saucer for the result, without following the attacking ship.
+      const portrait = 1 - ease(0.55, 1.35, eye.aspect)
+      const settle = ease(1.1, tumbleTime, seconds)
+      const depression = 0.568 - 0.087 * portrait
+      const bank = 0.192 - 0.34 * ease(0, 4.66, seconds) + 0.18 * ease(4.66, tumbleTime, seconds)
+      const yaw = Math.PI - side * (0.209 + (reduced ? 0 : 0.035 * Math.sin(seconds * 0.57)))
+      eye.rotation.set(
+        reduced ? -depression : -0.303 - (depression - 0.303) * settle,
+        yaw,
+        reduced ? 0 : side * bank,
+        'YXZ',
+      )
+      // Give the loose engine room to coast on narrow screens. Hold a
+      // constant field of view when motion reduction is requested.
+      const framing = T.MathUtils.clamp(64 + (1.7 - eye.aspect) * 25 + 6 * portrait, 64, 106)
+      eye.fov = reduced ? Math.max(wide, framing) : T.MathUtils.lerp(wide, framing, settle)
     }
     eye.updateProjectionMatrix()
     eye.updateMatrixWorld()

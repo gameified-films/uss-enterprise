@@ -8,7 +8,8 @@ import { shellMap, skinMap } from './paint.js'
 // and omits subpixel fasteners. Leave the recording model at print density.
 export function flagship(live = null) {
   const g = new T.Group(),
-    lamps = []
+    lamps = [],
+    nacelles = []
   function finish(rgb, metal = 0.45, map = null, emit = 0, zone = 0) {
     const m = new T.MeshBasicMaterial({ color: rgb, map })
     m.userData = { metal, emit, zone }
@@ -896,8 +897,15 @@ export function flagship(live = null) {
     ring(e, ion, 1.173, 59.266, 0.087)
     bulb(e, light, 0, 0, 59.257, 0.413, 0.413, 0.151)
     lamp(e, ion, 0, 0, 59.439, 0.15, 1.1)
+    // Batch each live engine separately. Leave its support on the ship.
+    // The recording model still uses the original single static batch.
+    if (live) {
+      e.userData.side = s
+      nacelles.push(batch(e).removeFromParent())
+    }
   }
   batch(g)
+  for (const e of nacelles) g.add(e)
   g.updateMatrixWorld(true)
-  return { ship: g, lamps }
+  return { ship: g, lamps, nacelles }
 }

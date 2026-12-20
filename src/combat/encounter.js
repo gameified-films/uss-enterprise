@@ -69,10 +69,10 @@ const bombardment = [
   [2.02, -1, 1.18, -45, -40],
   [2.98, 1, 1.18, 23, -16],
   [3.28, -1, 1.04, -56, -15],
-  [4.35, 0, 1.36, -19, -39],
+  [3.63, 0, 1.33, -33, 103],
   [4.87, -1, 1.12, -44, -22],
   [5.14, 1, 1.27, 42, -42],
-  [5.98, 0, 1.43, -35, 85],
+  [5.98, 0, 1.43, -19, -39],
   [6.49, -1, 1.06, -51, -29],
   [6.86, 1, 1.21, 28, -34],
   [7.43, -1, 0.92, -15, -54],
@@ -591,8 +591,8 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
       const { point, heavy, engine } = shot
       s.breaches++
       if (engine) {
-        f.nacelle ??= { side: Math.sign(point.x), hit: s.time }
-        f.nacelle.last = s.time
+        if (!f.nacelle) f.nacelle = { side: Math.sign(point.x), hit: s.time, severed: 0 }
+        else f.nacelle.severed = s.time
       } else {
         if (s.scars.length === maxScars) s.scars.shift()
         s.scars.push({ ...point, scale: heavy ? 1.65 : 1.04, born: s.time })

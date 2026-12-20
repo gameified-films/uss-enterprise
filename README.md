@@ -41,7 +41,7 @@ Dodge or boost before impact to protect the bridge. A heavy torpedo can overload
 
 **At zero hull**, the ship loses propulsion and weapons. The warbird closes in and keeps firing. Watch the cracks spread across the forward glass. When the glass shatters, you automatically grab a nearby armrest, rail, chair or console if one is within reach. The grip slips as loose panels and glass rush toward the breach. The cabin empties in 2.7 seconds and sound fades with the pressure.
 
-The warbird continues to fire during the **8.5 seconds** you tumble in space. Watch for a hit on one nacelle and a second blast that tears open its casing. The view then freezes on **Killed in action**. Enable reduced motion on your device for a steady view of the receding ship. You can pause with **Esc** until the freeze. To see the sequence, leave Auto battle off and let the ship take fire.
+For **8.5 seconds** after ejection, you look back at the Enterprise with a slow bank as the warbird keeps firing. The first hit on a nacelle knocks out its blue collector. The next hit tears the engine free, and it drifts away until the view freezes on **Killed in action**. Enable reduced motion on your device to keep the camera level. You can pause with **Esc** until the freeze. To see the sequence, leave Auto battle off and let the ship take fire.
 
 Choose **Restart battle** or press **J** to return to the captain’s chair at Kharon with a fresh ship and your previous crew assignments. **Main menu** returns to the launch screen. After a win, **J** starts a rematch and **C** repairs the ship and restores course control. A successful retreat carries damage through departure and repairs the ship at Sol. The battle runs entirely in the browser, with synthesized sound and no new downloads.
 

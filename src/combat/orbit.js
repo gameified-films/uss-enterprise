@@ -5,6 +5,7 @@ import { celestial } from '../celestial.js'
 import { voyage } from '../voyage.js'
 import { maxScars } from './encounter.js'
 import { plating } from './plating.js'
+import { driftNacelle } from './nacelle.js'
 
 // Both ships, all projectiles and the debris field occupy the same space
 // used by the glass. The orbit camera renders directly to the canvas in
@@ -20,11 +21,37 @@ export function* orbitView(renderer, scene, uniforms) {
   const drive = skinMap('engine', 1 / 3)
   renderer.initTexture(drive)
   yield
-  const { ship } = flagship({ top, body, drive })
+  const { ship, nacelles } = flagship({ top, body, drive })
   ship.scale.setScalar(70 / 27.1)
   ship.position.y = -11.35
   const camera = new T.PerspectiveCamera(44, 1, 1.5, 4200)
   const nacelle = { value: new T.Vector3() }
+  // World transform for the lights, inverse for damage attached to the
+  // casing. Reset both engines from the docked poses, even on a rematch.
+  const drift = new T.Matrix4(),
+    rest = { value: new T.Matrix4() }
+  ship.updateMatrixWorld(true)
+  const toLocal = ship.matrixWorld.clone().invert()
+  for (const e of nacelles) {
+    e.matrixAutoUpdate = false
+    e.userData.docked = e.matrixWorld.clone()
+    e.traverse((o) => {
+      o.userData.side = e.userData.side
+    })
+  }
+  function moveDrive(engine, time) {
+    const side = engine?.side ?? 0
+    nacelle.value.set(side, engine ? time - engine.hit : 0, engine?.severed ? 1 : 0)
+    driftNacelle(engine, time, drift)
+    rest.value.copy(drift).invert()
+    for (const e of nacelles) {
+      e.matrix.copy(e.userData.docked)
+      if (e.userData.side === side) e.matrix.premultiply(drift)
+      e.matrix.premultiply(toLocal)
+      e.matrixWorldNeedsUpdate = true
+    }
+    return drift
+  }
   const cache = new Map()
   const grain = `
     uniform sampler2D uGrain;
@@ -33,11 +60,15 @@ export function* orbitView(renderer, scene, uniforms) {
   ship.traverse((o) => {
     if (!o.isMesh) return
     const mat = o.material
-    if (!cache.has(mat)) {
+    const side = o.userData.side ?? 0
+    const key = mat.id + ':' + side
+    if (!cache.has(key)) {
       const m = new T.ShaderMaterial({
         uniforms: {
           ...uniforms,
           nacelle,
+          rest,
+          assembly: { value: side },
           paint: { value: mat.map },
           pigment: { value: mat.color },
           metal: { value: mat.userData.metal },
@@ -46,16 +77,21 @@ export function* orbitView(renderer, scene, uniforms) {
           mapped: { value: mat.userData.drydock ? 2 : mat.map ? 1 : 0 },
         },
         vertexShader: `
-          varying vec3 P,N;
+          varying vec3 P,N,docked;
+          uniform float assembly;
+          uniform mat4 rest;
+          uniform vec3 nacelle;
           varying vec2 st;
           void main(){
             st=uv;
             P=(modelMatrix*vec4(position,1.)).xyz;
             N=normalize(mat3(modelMatrix)*normal);
+            docked=assembly*nacelle.x>.5?(rest*vec4(P,1.)).xyz:P;
             gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
           }`,
         fragmentShader: `
-          varying vec3 P,N;
+          varying vec3 P,N,docked;
+          uniform float assembly;
           varying vec2 st;
           uniform sampler2D paint,bow;
           uniform vec3 pigment;
@@ -111,20 +147,30 @@ export function* orbitView(renderer, scene, uniforms) {
               col+=vec3(.17,.27,.47)*(.39*rings+.21*current+.75*vanes);
               col+=vec3(.45,.76,.97)*pow(max(0.,1.-r),4.);
             }
-            if(nacelle.x*P.x>16. && P.z>65.) {
+            if(assembly*nacelle.x>.5) {
               float age=nacelle.y, blown=step(.01,nacelle.z);
-              vec3 q=P-vec3(nacelle.x*33.,1.,79.);
+              vec3 q=docked-vec3(nacelle.x*33.,1.,79.);
               float d=length(q*vec3(1.,.88,.57));
-              float grain=fog(P.xz*3.+P.y).g;
+              float grain=fog(docked.xz*3.+docked.y).g;
               float cut=d+3.*grain-9.-blown*3.4;
               float surge=.5+.5*sin(12.*age+grain*2.);
               float heat=exp(-abs(cut)*.69)*(.44+.65*surge);
-              col*=mix(.18,.85,smoothstep(0.,7.,cut));
+              col*=mix(.18,1.,smoothstep(0.,7.,cut));
+              if(blown>.5)col*=emission>0.?.14:.87;
               if(collector)col*=.09+.36*surge*exp(-age);
               col+=vec3(.96,.19,.034)*(heat+.47*step(cut,0.)*grain*grain);
               if(blown>.5 && cut<-.7)discard;
             }
-            if(P.y>-10.2 && length(P.xz)<71.){
+            if(nacelle.z>.5 && docked.x*nacelle.x>21. && docked.z>78.) {
+              // Expose the scorched ends of the pylon and the torn socket.
+              vec3 h=docked-vec3(nacelle.x*31.,-10.8,102.);
+              float grain=fog(docked.xz*1.7+docked.y).g;
+              float dist=length(h*vec3(1.,.68,.62))+grain*2.5;
+              if(assembly==0. && dist<16. && h.y>2.1*grain-.3)discard;
+              col*=.19+.81*smoothstep(3.,11.,dist);
+              col+=vec3(1.,.25,.04)*grain*max(0.,1.-dist*.1);
+            }
+            if(assembly==0. && P.y>-10.2 && length(P.xz)<71.){
               float hull=1.;
               breakPlating(P.xz,col,hull);
               if(hull<.5)discard;
@@ -133,9 +179,9 @@ export function* orbitView(renderer, scene, uniforms) {
             gl_FragColor=vec4(col,1.);
           }`,
       })
-      cache.set(mat, m)
+      cache.set(key, m)
     }
-    o.material = cache.get(mat)
+    o.material = cache.get(key)
   })
   scene.add(ship)
   const sky = new T.Mesh(
@@ -181,5 +227,5 @@ export function* orbitView(renderer, scene, uniforms) {
   scene.add(sky)
   if (renderer.extensions.has('KHR_parallel_shader_compile')) renderer.compileAsync(scene, camera)
   ship.visible = sky.visible = false
-  return { ship, sky, nacelle }
+  return { ship, sky, moveDrive }
 }
