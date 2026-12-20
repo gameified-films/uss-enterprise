@@ -10,6 +10,7 @@ export const reload = 5.8
 export const recharge = 10
 export const brace = 2.15
 export const jump = 5
+export const ventTime = 4.6
 export const chargeTime = 2.75
 export const maxScars = 10
 export const maxFaults = 8
@@ -18,7 +19,8 @@ export const warbirdScale = { x: 1.7, y: 1.86, z: 1.64 }
 export const dangerWidth = (shot) => (shot.heavy ? 15 : 12)
 export const distance = ({ target: p }) => Math.hypot(p.x, p.y, p.z)
 export const torpedoTime = (s) => distance(s) / 288
-export const charging = (s) => !s.end && s.lock && s.heavy && s.nextVolley - s.time <= chargeTime
+export const charging = (s) =>
+  s.heavy && (s.failure ? !s.failure.opened : !s.end && s.lock) && s.nextVolley - s.time <= chargeTime
 
 export function deck(x, z) {
   return -1.12 - 0.105 * Math.hypot(x, z) - 0.00085 * x * x
@@ -46,6 +48,7 @@ const banks = [
   [8.1, -56.6],
   [17.4, -51.3],
 ]
+const finishingSalvos = [0.46, 2.04, 3.52, 5.78]
 const cadence = [0.2, 0.18, 0.42, 0.23, 0.37, 0.19, 0.24, 0.44, 0.31]
 const core = { x: 0, y: 1.3, z: 12.3 }
 export const plasmaTube = { x: 0, y: -0.61, z: 12.52 }
@@ -58,6 +61,7 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
     time: 0,
     phase: 'contact',
     end: 0,
+    failure: null,
     x: 0,
     forward: 0,
     vx: 0,
@@ -150,7 +154,9 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
   function end(result) {
     s.phase = result
     s.end = s.time
-    s.shots.length = s.pulses.length = s.incoming.length = pending.length = 0
+    s.shots.length = s.pulses.length = 0
+    if (result !== 'defeat') s.incoming.length = pending.length = 0
+    s.heavy = false
     s.lock = false
     s.escape = s.guard = 0
     s.shake = result === 'retreat' ? 0 : 1
@@ -162,6 +168,19 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
         follow({ x, y: i % 2 ? 1 : 3, z: 5 }, 0.1 + i * 0.19, scale, true)
       }
     } else if (result === 'defeat') {
+      const x = mirror * 0.79
+      s.failure = {
+        stage: 'disabled',
+        from: { ...s.target },
+        point: { x, y: 2.1, z: glassZ(x) },
+        strikes: 0,
+        volleys: 0,
+        fractured: 0,
+        opened: 0,
+        settled: 0,
+        pressure: 1,
+      }
+      s.nextVolley = s.time + finishingSalvos[0]
       for (const [i, x] of [-15, 12, -3].entries()) {
         const z = -58 + i * 9
         follow({ x, y: deck(x, z), z }, 0.14 + i * 0.27, 1.35 + i * 0.22, false)
@@ -489,9 +508,70 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
         const quadrant = p.z > 0 ? 'Aft' : p.x > 0 ? 'Starboard' : 'Port'
         tell(quadrant + ' hull breach', 1.6)
       }
-      if (shot.bridge || heavy || p.z > 0 || (!s.faults.length && s.hull <= 85)) overload(shot, p, false)
-      if (!s.hull) end('defeat')
+      if (shot.bridge || heavy || p.z > 0 || s.failure?.strikes === 0 || (!s.faults.length && s.hull <= 85))
+        overload(shot, p, false)
+      if (s.failure) {
+        const f = s.failure
+        f.strikes++
+        if (shot.glass && !f.fractured) {
+          f.fractured = s.time
+          f.stage = 'fractured'
+        }
+        if (shot.glass && heavy) {
+          f.stage = 'venting'
+          f.opened = s.time
+          emit('vent', p)
+        }
+      } else if (!s.hull) end('defeat')
     }
+  }
+  // After propulsion fails the warbird lines up on the exposed bridge. The
+  // last three salvos concentrate on one pane. It only opens on actual impact.
+  function finishAttack(f) {
+    const age = s.time - s.end
+    const closing = ease(0, 8.5, age)
+    const t = s.target
+    t.x = f.from.x + (-mirror * 21 - f.from.x) * closing
+    t.y = f.from.y + (15 - f.from.y) * closing
+    t.z = f.from.z + (-178 - f.from.z) * closing
+    t.bank = f.from.bank * (1 - closing) - mirror * 0.22 * Math.sin(Math.PI * closing)
+    t.yaw += (-Math.atan2(t.x, -t.z) - t.yaw) * dt * 1.2
+    t.pitch += (0.081 - t.pitch) * dt
+    s.visibility = Math.min(1, s.visibility + dt)
+    if (f.opened) {
+      const air = Math.max(0, 1 - (s.time - f.opened) / ventTime)
+      f.pressure = air * air
+      if (!air) {
+        f.stage = 'vacuum'
+        f.settled = s.time
+      }
+      return
+    }
+    if (s.nextVolley && s.time >= s.nextVolley) {
+      const pass = f.volleys++
+      const heavy = f.volleys === finishingSalvos.length
+      s.volley++
+      for (let i = 0; i < (heavy ? 1 : 2); i++) {
+        const side = mirror * ((pass + i) % 2 ? 1 : -1)
+        const glass = heavy || (pass > 0 && i === 1)
+        const aimAt = glass ? { bridge: true, glass: true, point: f.point } : aim(i, side, false)
+        s.incoming.push({
+          id: ++id,
+          born: s.time + i * 0.26,
+          local: heavy ? plasmaTube : wing(side, true),
+          origin: null,
+          ...aimAt,
+          heavy,
+          lock: s.x,
+          duration: heavy ? 1.46 : 1.18,
+          power: 1,
+        })
+      }
+      s.nextVolley = heavy ? 0 : s.end + finishingSalvos[f.volleys]
+      s.heavy = f.volleys === finishingSalvos.length - 1
+      if (s.heavy) emit('charging', { ...s.target })
+    }
+    flySalvo()
   }
   // A slow optical push on the tactical glass during crew-run passes.
   // Hold the last bearing under cloak, then pick up the returning contact.
@@ -519,6 +599,7 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
     compose()
     while (s.events.length && s.time - s.events[0].born > 6) s.events.shift()
     cookOff()
+    if (s.failure && !s.failure.settled) return finishAttack(s.failure)
     if (!playing()) return
     track()
     for (const key of ['torpedo', 'recharge', 'guard', 'escape', 'disruption']) {
@@ -552,6 +633,9 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
     }
     if (!playing()) return
     if (s.nextVolley <= s.time) fireVolley()
+    flySalvo()
+  }
+  function flySalvo() {
     // Timed wing releases take their actual launch position. Only the
     // original lateral lock is shared by the whole salvo.
     for (const shot of s.incoming) {
@@ -587,6 +671,7 @@ export function clearance(s, shot) {
   return Math.abs(s.x - shot.lock) - dangerWidth(shot)
 }
 export function impactPoint(s, shot) {
+  if (shot.glass) return shot.point
   const offset = s.x - shot.lock
   const shields = s.guard > 0 || s.shield > 0
   const slip = ease(0, 15, clearance(s, shot))

@@ -193,13 +193,20 @@ export function commandDeck(ui, manual, navigate) {
       return
     }
     const s = match.state
+    const f = s.failure
+    const failure = f?.stage || ''
+    if (root.dataset.failure !== failure) root.dataset.failure = failure
+    if (f?.opened && !result) root.style.setProperty('--pressure', f.pressure)
+    else if (root.style.getPropertyValue('--pressure')) root.style.removeProperty('--pressure')
     root.classList.toggle('clear', s.phase === 'victory')
     text(
       el('condition'),
       s.phase === 'victory'
         ? 'ALL CLEAR'
         : s.phase === 'defeat'
-          ? 'DISTRESS'
+          ? f.opened
+            ? 'HULL BREACH'
+            : 'DISABLED'
           : s.escape
             ? 'WITHDRAWAL'
             : 'RED ALERT',
@@ -214,7 +221,7 @@ export function commandDeck(ui, manual, navigate) {
     root.classList.toggle('assisted', auto)
     root.classList.toggle('watching', watching)
     el('watchBattle').hidden = !watching || !!s.end
-    assignments.hidden = !auto
+    assignments.hidden = !auto || !!s.end
     text(el('commandMode'), auto ? 'Take control' : 'Auto battle')
     if (buttons.crew.getAttribute('aria-pressed') !== String(auto))
       buttons.crew.setAttribute('aria-pressed', String(auto))
@@ -269,9 +276,20 @@ export function commandDeck(ui, manual, navigate) {
     const canInterrupt = charging(s) && !s.torpedo && prelock > torpedoTime(s) + 0.03
     let msg = '',
       tone = ''
-    if (s.end) {
-      msg = { victory: 'Hostile destroyed', defeat: 'Hull integrity lost', retreat: 'Warp ready' }[s.phase]
-      tone = s.phase === 'defeat' ? 'danger' : 'safe'
+    if (f) {
+      tone = 'danger'
+      msg = f.settled
+        ? 'Bridge pressure lost'
+        : f.opened
+          ? 'Venting · ' + Math.ceil(101 * f.pressure) + ' kPa'
+          : f.fractured
+            ? 'Bridge glass failing'
+            : f.strikes
+              ? 'Taking fire · ' + f.strikes + (f.strikes === 1 ? ' hit' : ' hits')
+              : 'Power failure'
+    } else if (s.end) {
+      msg = s.phase === 'victory' ? 'Hostile destroyed' : 'Warp ready'
+      tone = 'safe'
     } else if (incoming) {
       const eta = incoming.born + incoming.duration - s.time
       const clear = clearance(s, incoming) > 0
@@ -331,7 +349,7 @@ export function commandDeck(ui, manual, navigate) {
           msg = s.pass + ' · ' + (s.closure > 3 ? 'Closing' : s.closure < -3 ? 'Opening' : 'Steady range')
       }
     }
-    if (!aboard && (!auto || s.end || s.escape)) {
+    if (!aboard && (!f || result) && (!auto || s.end || s.escape)) {
       msg =
         s.escape || s.phase === 'retreat'
           ? 'Returning to Sol'
@@ -341,7 +359,7 @@ export function commandDeck(ui, manual, navigate) {
     }
     text(el('tacticalStatus'), msg)
     // Announce a change in the threat, never every tick of the countdown.
-    text(el('tacticalNotice'), msg.replace(/\s*·?\s*\d+\.\ds/g, ''))
+    text(el('tacticalNotice'), msg.replace(/\s*·?\s*\d+(?:\.\ds| kPa| hits?)/g, ''))
     if (root.dataset.tone !== tone) root.dataset.tone = tone
     if (!aboard || s.end) return
     // Plot the ship inside its maneuver limits. The red band is the frozen
@@ -413,8 +431,10 @@ export function commandDeck(ui, manual, navigate) {
       }
     } while (dt > 0)
     const s = match.state
-    const delay = s.phase === 'victory' ? 3.28 : 1.88
-    if (s.end && !result && (s.phase === 'retreat' || s.time - s.end > delay)) {
+    const ready = s.failure
+      ? s.failure.settled && s.time - s.failure.settled > 0.65
+      : s.phase === 'retreat' || s.time - s.end > 3.28
+    if (s.end && !result && ready) {
       release()
       ui.showControls()
       if (s.phase === 'retreat') {
@@ -424,7 +444,7 @@ export function commandDeck(ui, manual, navigate) {
       }
       result = s.phase
       const won = result === 'victory'
-      text(el('resultTitle'), won ? 'Orbit secured' : 'Ship disabled')
+      text(el('resultTitle'), won ? 'Orbit secured' : 'Bridge decompressed')
       text(
         el('resultStats'),
         Math.round(s.end) +
@@ -467,7 +487,7 @@ export function commandDeck(ui, manual, navigate) {
       return !!match
     },
     get moving() {
-      return !!match && (!match.state.end || match.state.time - match.state.end < 4.65)
+      return !!match && (!result || match.state.time - match.state.end < 4.65)
     },
     get tactical() {
       return !!match && tactical && aboard

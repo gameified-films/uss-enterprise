@@ -22,6 +22,7 @@ try {
       'breech',
       'tube',
       'ion',
+      'vent',
       'tail',
       'collapse',
       'growl',
@@ -70,6 +71,29 @@ try {
   console.log('Combat sound bank', bank)
   assert(bank.count === bank.layers && bank.shots >= 8)
   for (const rate of [44100, 48000]) {
+    const vent = await page.evaluate(async (rate) => {
+      const { combatMix } = await import('/src/combat/audio.js')
+      const { encounter } = await import('/src/combat/encounter.js')
+      const ctx = new OfflineAudioContext(2, rate * 7, rate)
+      const mix = combatMix(ctx, ctx.destination)
+      const loss = encounter(0.3, (e) => {
+        if (e.born >= 52) mix.play(e, e.born - 52)
+      })
+      loss.advance(52)
+      for (let frame = 0; frame < 420; frame++) {
+        mix.track(loss.state, frame / 60)
+        loss.advance(1 / 60)
+      }
+      const wave = await ctx.startRendering()
+      const level = (a, b) => {
+        let sum = 0
+        for (const v of wave.getChannelData(0).subarray(a * rate, b * rate)) sum += v * v
+        return Math.sqrt(sum / ((b - a) * rate))
+      }
+      return [level(0.6, 1.4), level(2.2, 3.3), level(4, 4.7), level(5.7, 6.8)]
+    }, rate)
+    console.log('Impact, outflow, tail and vacuum levels', vent)
+    assert(vent[0] > vent[1] && vent[1] > 0.01 && vent[1] > vent[2] && vent[2] > 0.0001 && vent[3] < 0.0001)
     const stats = await page.evaluate(async (rate) => {
       const { combatMix } = await import('/src/combat/audio.js')
       const { bridgeBed, prepareSound } = await import('/src/drive-audio.js')

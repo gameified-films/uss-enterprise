@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { breaker } from './combat/response.js'
+import { breaker, damageLights } from './combat/response.js'
 import { combatUniforms } from './combat/exterior.js'
 import { maxScars } from './combat/encounter.js'
 
@@ -59,6 +59,7 @@ export function panel(kind, variant = 0) {
     mat.userData.animatedPanel = true
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.breaker = breaker
+      shader.uniforms.blackout = damageLights.blackout
       shader.uniforms.screenTime = seconds
       shader.uniforms.planUV = { value: planUV }
       shader.uniforms.wounds = combatUniforms.wounds
@@ -71,6 +72,7 @@ export function panel(kind, variant = 0) {
       shader.fragmentShader =
         `
         uniform vec3 breaker;
+        uniform float blackout;
         uniform float screenTime, displayType, channel;
         uniform vec4 readiness, planUV;
         uniform int wounds;
@@ -132,6 +134,7 @@ export function panel(kind, variant = 0) {
           }
         }
         if(readiness.x>0.){
+          diffuseColor.rgb*=1.-.89*blackout;
           if(breaker.z>.01){
             float row=floor(screenUV.y*26.);
             float skip=fract(sin(row*35.43+floor(screenTime*16.)+channel*4.)*1367.);

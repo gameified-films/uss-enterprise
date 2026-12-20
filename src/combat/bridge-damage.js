@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { ease } from '../course.js'
-import { faultOrigin } from './encounter.js'
+import { faultOrigin, ventTime } from './encounter.js'
 import { deckY, helmZ, level } from '../deck.js'
 import { span, glassZ } from '../layout.js'
 
@@ -79,6 +79,11 @@ function discharge(scene) {
           float v=noise(p)*.52+.31*noise(p*2.25)+.17*noise(p*5.);
           a=(1.-smoothstep(.02,.9,r))*smoothstep(.2,.78,v);
           c*=.44+.64*v;
+        }else if(mode>3.5){
+          vec2 p=xy*vec2(2.,6.)+vTint.rg*51.;
+          float mist=.54*noise(p)+.3*noise(p*2.)+.16*noise(p*4.);
+          a=(1.-smoothstep(.08,1.,r))*smoothstep(.21,.8,mist);
+          c*=.58+mist;
         }else{
           a=1.-smoothstep(.3,1.,abs(xy.y));
           c=mix(c,vec3(.58,.79,.92),smoothstep(.13,.61,xy.y)*.81);
@@ -284,6 +289,63 @@ function buildFault(fault, reduced) {
   return { source, panel, consoleHit, glass, armor, fragments, sparks, cracks }
 }
 
+// The breach is fixed to the pane, not the eye. Advect fragments and
+// condensation along the same curved streamlines, accelerating at the lip.
+function suction(p, center, u, curve) {
+  const arc = Math.sin(Math.PI * u)
+  const k = u * (0.22 + 0.78 * u)
+  return {
+    x: p.x + (center.x - p.x) * k + arc * curve,
+    y: p.y + (center.y - p.y) * k + arc * (0.19 + 0.31 * curve),
+    z: p.z + (center.z - p.z) * k,
+  }
+}
+function outflow(f, age, put, metal, reduced) {
+  const center = f.point
+  const flow = Math.sqrt(f.pressure)
+  const flash = Math.exp(-age * 5) * (reduced ? 0.21 : 1)
+  put(add(center, 0, 0, 0.06), add(center, 0, 0, 0.06), 1.5, white, flash * 2, 1)
+  // Distribute starts throughout the room, with a short initial cloud
+  // just inside the pane, then a thinning wake of suspended particles.
+  const count = reduced ? 120 : 510
+  for (let i = 0; i < count; i++) {
+    const plume = i % 4 === 1
+    const burst = i % 3 === 0
+    const start = ((i * 0.618034) % 1) ** 1.45 * (burst ? 0.42 : ventTime - 0.48)
+    const u = (age - start) / (burst ? 0.4 + (0.28 * (i % 9)) / 9 : 0.59 + (0.63 * (i % 11)) / 11)
+    if (u <= 0 || u >= 1) continue
+    const angle = i * 1.7343
+    const d = (0.32 + ((i * 0.1361) % 1)) * (burst ? 1.5 : 3.12)
+    const z = burst ? 0.39 + (i % 8) * 0.18 : 1.14 + (i % 19) * 0.24
+    const p = add(
+      center,
+      Math.cos(angle) * d - center.x,
+      Math.sin(angle) * Math.min(1.53, d * 0.59) - 0.34,
+      z,
+    )
+    const spin = Math.sin(i * 71.1)
+    const end = add(center, 0.19 * spin, 0.17 * Math.cos(i * 31), 0.016)
+    const head = suction(p, end, u, spin * 0.52)
+    const tail = suction(p, end, Math.max(0, u - (plume ? 0.195 : 0.027)), spin * 0.52)
+    const bright = flow * ease(0, 0.24, u) * (1 - ease(0.91, 1, u))
+    if (plume) {
+      put(
+        tail,
+        head,
+        (0.122 + 0.237 * (1 - u)) * (burst ? 1.2 : 1),
+        [0.56 + 0.19 * spin, 0.76, 0.93],
+        0.22 * bright,
+        4,
+      )
+    } else if (i % 7 === 1) {
+      const size = (0.02 + 0.042 * (i % 3)) * bright
+      metal.piece(head, size, 0.007, size * 0.44, angle + u * 11, u * 8, i + u * 3, 0.55)
+    } else {
+      put(tail, head, 0.0026 + (0.0067 * (i % 4)) / 4, i % 9 === 1 ? white : arc, 1.75 * bright)
+    }
+  }
+}
+
 export function bridgeDamage(scene, reduced) {
   const faults = new WeakMap()
   let metal,
@@ -303,6 +365,9 @@ export function bridgeDamage(scene, reduced) {
     light ??= discharge(scene)
     const { put } = light
     const glow = (p, width, color, v) => put(p, p, width, color, v, 1)
+    const vent = s.failure?.opened ? s.time - s.failure.opened : -1
+    const air = s.failure?.pressure ?? 1
+    if (vent >= 0 && air > 0) outflow(s.failure, vent, put, metal, reduced)
     for (const fault of s.faults) {
       if (!faults.has(fault)) faults.set(fault, buildFault(fault, reduced))
       const { source, panel, consoleHit, glass, armor, fragments, sparks, cracks } = faults.get(fault)
@@ -413,9 +478,14 @@ export function bridgeDamage(scene, reduced) {
       for (const f of fragments) {
         const a = t - f.start
         if (a < 0) continue
-        const p = f.at(a)
-        const roll = 1 - ease(f.hit, f.settle, a)
-        const rot = f.speed * Math.min(f.settle, a)
+        const sweep =
+          vent < 0 || f.width > 0.116
+            ? 0
+            : Math.max(0, (vent - (0.47 * f.phase) / 6.28) / (1.05 + f.phase * 0.28))
+        if (sweep >= 1) continue
+        const p = sweep ? suction(f.at(a), s.failure.point, sweep, Math.cos(f.phase) * 0.43) : f.at(a)
+        const roll = Math.max(sweep, 1 - ease(f.hit, f.settle, a))
+        const rot = f.speed * (Math.min(f.settle, a) + sweep)
         const warm = Math.max(0, Math.cos(f.phase)) * Math.exp(-a * 2.9)
         metal.piece(
           p,
@@ -443,7 +513,7 @@ export function bridgeDamage(scene, reduced) {
         }
       // Hot droplets occasionally break free from exposed copper. No
       // recurring flashes or motion in the reduced-motion presentation.
-      if (t > 1.8 && t < 17 && !reduced) {
+      if (t > 1.8 && t < 17 && !reduced && vent < 0) {
         const cycle = 2.9 + (fault.seed % 5) * 0.25
         const age = (t - 1.8 + cycle * 0.63) % cycle
         for (let i = 0; i < 7; i++) {
@@ -458,7 +528,7 @@ export function bridgeDamage(scene, reduced) {
         }
       }
       // Cool smoke curls upward from a shorted panel, then disperses.
-      if (t < 8)
+      if (t < 8 && air)
         for (let i = 0; i < 16; i++) {
           const a = t - 0.075 - i * 0.127
           if (a < 0) continue
@@ -470,12 +540,14 @@ export function bridgeDamage(scene, reduced) {
             0.08 + a * 0.11,
           )
           const opacity = 0.46 * ease(0, 0.38, a) * (1 - ease(1.18, 4.8, a))
+          const drift = vent < 0 ? 0 : Math.min(1, vent / (1.29 + 0.09 * i))
+          const front = drift ? suction(p, s.failure.point, drift, 0.19) : p
           put(
-            p,
-            p,
+            drift ? suction(p, s.failure.point, drift * 0.76, 0.19) : p,
+            front,
             0.161 + Math.sqrt(a) * 0.32,
             [0.067 + i * 0.013, 0.075 + i * 0.008, 0.087 + i * 0.006],
-            opacity,
+            opacity * (1 - drift),
             2,
           )
         }

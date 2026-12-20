@@ -19,6 +19,7 @@ export const combatUniforms = {
   battleTime: { value: -1 },
   indicators: { value: 0 },
   combatFov: { value: new T.Vector2(0.5 / (aspect * halfHeight), 0.5 / halfHeight) },
+  rupture: { value: new T.Vector4() },
   raider: { value: new T.Vector4() },
   shock: { value: new T.Vector4() },
   previousShock: { value: new T.Vector4() },
@@ -74,8 +75,11 @@ export function drawEncounter(renderer, camera, s, quick, reduced, flare, hud, s
   u.wounds.value = s ? s.scars.length : 0
   alertLamps.value = 0
   u.impulseOffset.value.set(0, 0)
+  u.rupture.value.set(0, 0, 0, 0)
   if (!s) return
   const t = s.time
+  const f = s.failure
+  if (f?.fractured) u.rupture.value.set(f.point.x, f.point.y, t - f.fractured, f.opened ? t - f.opened : 0)
   const coast = s.phase === 'retreat' ? Math.exp(1.4 * (s.end - t)) : 1
   u.impulseOffset.value.set(s.parallax.x * coast, s.parallax.y * coast)
   const alert =
@@ -85,7 +89,7 @@ export function drawEncounter(renderer, camera, s, quick, reduced, flare, hud, s
         ? Math.max(0, 1 - (t - s.end) * 0.15)
         : 1
   const strength = reduced ? 0.61 : 0.63 + 0.27 * Math.cos(t * 3.44)
-  alertLamps.value = alert * Math.min(1, strength + 0.17 * (1 - s.hull * 0.01))
+  alertLamps.value = (s.failure?.pressure ?? 1) * alert * Math.min(1, strength + 0.17 * (1 - s.hull * 0.01))
   for (const [i, p] of s.scars.entries()) u.scars.value[i].set(p.x, p.z, p.scale, t - p.born)
   const target = s.target
   u.raider.value.set(target.x, target.y, target.z, s.end ? 0 : s.visibility)

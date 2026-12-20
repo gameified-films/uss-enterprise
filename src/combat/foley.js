@@ -16,6 +16,7 @@ const paths = {
   breech: ['metal', 'locks', 'breath'],
   tube: ['shock', 'bolt', 'needles'],
   ion: ['wind', 'resonance'],
+  vent: ['wind', 'plume', 'breath'],
   tail: ['keel'],
   collapse: ['clatter', 'metal', 'buckle'],
   growl: ['motor'],

@@ -5,6 +5,50 @@ uniform vec2 combatClip;
 uniform vec2 combatFov;
 uniform float battleTime, defense, indicators;
 uniform vec4 raider;
+// XY is the impact in metres on the curved bridge window. Z and W are
+// elapsed simulation time since the first fracture and the final impact.
+uniform vec4 rupture;
+float sliver(float i){
+  return fract(sin(mod(i,48.)*43.711+19.361)*2721.69);
+}
+vec3 fracturedGlass(vec3 space, vec3 pane, vec2 p){
+  vec2 q=(p-rupture.xy)*vec2(1.,1.17);
+  float r=length(q);
+  float px=max(.002,fwidth(r)*.7);
+  if(r>1.68) return pane;
+  vec2 warp=abs(fract(q.yx*1.7+q*.41)-.5)*.043+abs(fract(q.xy*4.9+q.yx*1.2)-.5)*.013-.014;
+  vec2 c=q+warp*smoothstep(.16,.83,r);
+  float a=(atan(c.y,c.x)/PI+1.)*24.;
+  float i=floor(a), t=fract(a);
+  float v=sliver(i), w=sliver(i+1.);
+  float hole=smoothstep(0.,.205,rupture.w);
+  float spread=.48+.31*smoothstep(1.35,1.72,rupture.z)+.37*hole;
+  float coverage=1.-smoothstep(.02, .19, r-spread*(.38+.84*v)*smoothstep(0.,.23,rupture.z));
+  // Each radial splinter has its own length and refraction. Crack edges
+  // step sideways at the junctions between concentric layers.
+  float layer=length(c)*10.3+.66*mix(v,w,t)+.52*abs(fract(a*.25)-.5);
+  float facet=sliver(i+floor(layer)*7.);
+  float ridge=.18+.41*v+.29*abs(fract(4.42*r+v)-.5)+.12*abs(fract(11.2*r+v)-.5);
+  float line=abs(t-ridge)*r*.132;
+  float ring=abs(fract(layer)-.5)*.103;
+  float split=abs(t-ridge+(.52-fract(layer))*.88)*r*.132;
+  line=min(line,ring+step(.5,facet));
+  line=min(line,split+step(.27,w)+step(.77,fract(layer)));
+  float edge=1.-smoothstep(.0009, .002+px, line);
+  vec3 frost=vec3(.57,.83,1.);
+  float glare=pow(facet,6.)*.61+.1;
+  pane=mix(pane,pane*(.48+.52*v)+frost*(glare*.32+edge*.68),coverage*(.34+.6*w));
+  float rim=.345+.205*mix(v,w,t)+.045*sin(a*.785398)+.032*cos(a*.392699)+.027*abs(fract(2.*a+v)-.5);
+  float d=r-hole*rim;
+  float hot=exp(-rupture.w*1.13);
+  vec3 cut=mix(frost,vec3(1.,.46,.13),hot);
+  float bevel=1.-smoothstep(.009,.064,abs(d));
+  pane=mix(pane,vec3(.005,.017,.033),bevel*hole*.94);
+  pane+=cut*hole*((.26+1.4*w*w)*(1.-smoothstep(.001,.006+px,abs(d)))+
+    (.16+facet*.47)*exp(-abs(d-.023)*119.)+.49*exp(-abs(d)*13.)*(hot+facet*.35));
+  pane+=frost*exp(-abs(d-.05)*16.)*pow(sliver(i+floor(t*5.)+floor(91.*d)),5.)*.52*hole;
+  return mix(pane,space,hole*(1.-smoothstep(-.018-px,-.012+px,d)));
+}
 uniform vec3 attack;
 uniform vec4 scars[MAX_SCARS]; // hull X, Z, blast scale, age
 uniform int wounds;

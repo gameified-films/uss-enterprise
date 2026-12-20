@@ -334,7 +334,8 @@ const fragmentShader = /* glsl */ `
     color = saucer(color,ray,deckHit);
     color = battleView(color,ray,deckHit);
     if(destination<.5 && flight.x<1.) color += sunrise(p - sun, altitude)*(1.-flight.x);
-    color = color*vec3(.956,.987,1.) + glazing(ray);
+    vec3 coated = color*vec3(.956,.987,1.) + glazing(ray);
+    color = rupture.z>0. ? fracturedGlass(color,coated,world.xy) : coated;
     // Convert the shaded glass to the linear post-process target.
     gl_FragColor = sRGBTransferEOTF(vec4(clamp(color, 0., 1.),1.));
     #include <colorspace_fragment>

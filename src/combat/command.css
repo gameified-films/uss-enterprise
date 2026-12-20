@@ -139,6 +139,19 @@
   gap: 7px;
   padding: 0 9px;
 }
+#combat:is([data-failure='venting'], [data-failure='vacuum']) #alerts {
+  position: relative;
+}
+#combat:is([data-failure='venting'], [data-failure='vacuum']) #alerts::after {
+  content: '';
+  position: absolute;
+  inset: auto 9% -4px;
+  height: 2px;
+  background: #ffa07b;
+  box-shadow: 0 0 6px #ff6849;
+  transform-origin: left;
+  transform: scaleX(var(--pressure, 0));
+}
 #alertTitle {
   font:
     bold 10px ui-monospace,

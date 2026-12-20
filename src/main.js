@@ -228,7 +228,7 @@ function start() {
     damage(battle)
     updatePanels(t, battle, reduced)
     room.effects.update(camera, reduced ? 0 : t, nav.aperture)
-    audioPosition(camera, nav.aperture)
+    audioPosition(camera, nav.aperture, battle?.failure?.pressure)
     listenToBattle(battle, camera)
     strainPass(stretch, fore, focus, () => {
       if (!quick) lens.render(scene, reuse ? cached.render : null)

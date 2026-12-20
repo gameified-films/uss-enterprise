@@ -108,6 +108,17 @@ try {
           }
         }
         const u = room.room.getObjectByName('Forward observation glass').material.uniforms
+        const f = s?.failure
+        const tear = u.rupture.value
+        if (f?.fractured) {
+          if (
+            tear.x !== f.point.x ||
+            tear.y !== f.point.y ||
+            tear.z !== s.time - f.fractured ||
+            tear.w !== (f.opened ? s.time - f.opened : 0)
+          )
+            throw Error('Rupture moved off impact point')
+        } else if (tear.z || tear.w) throw Error('Glass not restored')
         if (s) {
           if (u.wounds.value !== s.scars.length) throw Error('Missing scar')
           for (let i = 0; i < s.scars.length; i++) {
@@ -331,12 +342,41 @@ try {
     await step(0.1)
     await draw('deck')
     await seat()
-    await step(75)
-    assert.equal((await state()).phase, 'defeat')
+    for (let i = 0; i < 80 && !(await state()).end; i++) await step(0.5)
+    const disabled = await state()
+    assert.equal(disabled.phase, 'defeat')
+    assert.equal(disabled.failure.stage, 'disabled')
+    assert(!(await ui('#orders')) && !(await ui('#outcome')))
+    await step(4.5)
+    assert.equal((await state()).failure.stage, 'fractured')
+    await draw('fracture')
+    await step(3.07)
+    const leak = await state()
+    assert.equal(leak.failure.stage, 'venting')
+    assert.match(await page.textContent('#tacticalStatus'), /Venting.*kPa/)
+    assert(!(await ui('#outcome')))
+    await draw('vent')
+    await click(order('scope'))
+    await step(0.35)
+    assert((await state()).failure.pressure < leak.failure.pressure)
+    await draw('air', true)
+    await layouts('decompression')
+    if (!touch) {
+      const paused = await state()
+      await key('Escape')
+      await step(3)
+      assert.deepEqual(await state(), paused)
+      await key('Escape')
+    }
+    await click(order('scope'))
+    await step(5)
+    assert.equal((await state()).failure.stage, 'vacuum')
+    assert(await ui('#outcome'))
     await layouts('outcome')
     await draw('defeat')
     await click(order('retry'))
     assert.equal((await state()).hull, 100)
+    assert.equal((await state()).failure, null)
     assert.equal((await state()).scars.length, 0)
     assert.equal((await state()).faults.length, 0)
     await draw('retry', true)

@@ -444,7 +444,7 @@ export function effects(scene, model) {
     debris.begin()
     fire.begin()
     const t = s.time
-    const energy = s.end ? 0 : 1 - ease(0, 1.2, s.nextVolley - t)
+    const energy = !s.nextVolley || (s.end && !s.failure) ? 0 : 1 - ease(0, 1.2, s.nextVolley - t)
     const { uniforms: u } = model.material
     u.clock.value = t
     u.count.value = s.burns.length
@@ -552,7 +552,7 @@ export function effects(scene, model) {
         } else burst(b, age, e.id, e.torp ? 1.98 : 0.88)
       }
       if (e.kind === 'secondary') {
-        const b = e.local && !s.end ? socket(target, e.local) : at
+        const b = e.local && (!s.end || s.failure) ? socket(target, e.local) : at
         burst(b, age, e.id, e.scale)
       }
       if (e.kind === 'disrupt' && age < 1.45) {

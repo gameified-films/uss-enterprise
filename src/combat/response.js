@@ -13,13 +13,16 @@ export const flashes = {
 // Four distinct cable runs per side. Evaluate the same falloff in the
 // material pass and the software renderer's depth reconstruction.
 export const damageLights = {
+  blackout: { value: 0 },
   faults: { value: 0 },
   feeds: { value: Array.from({ length: maxFaults }, () => new T.Vector4()) },
 }
 export const scorched = /* glsl */ `
+  uniform float blackout;
   uniform int faults;
   uniform vec4 feeds[${maxFaults}];
   vec3 damagedFinish(vec3 color,vec3 p){
+    color*=1.-blackout*vec3(.88,.82,.73);
     for(int i=0;i<${maxFaults};i++){
       if(i>=faults)break;
       vec3 offset=p-feeds[i].xyz;
@@ -46,6 +49,8 @@ export function response(s, reduced) {
   recoil.setScalar(0)
   breaker.value.setScalar(0)
   damageLights.faults.value = s?.faults.length ?? 0
+  const f = s?.failure
+  damageLights.blackout.value = f ? Math.min(0.45, 0.12 + f.strikes * 0.047) + 0.55 * (1 - f.pressure) : 0
   if (!s) return
   const dim = reduced ? 0.22 : 1
   for (const [i, f] of s.faults.entries()) {

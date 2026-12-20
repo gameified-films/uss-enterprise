@@ -4,6 +4,7 @@ import {
   distance,
   limits,
   maxFaults,
+  ventTime,
   incomingPoint,
   faultOrigin,
   socket,
@@ -112,6 +113,57 @@ fresh.order('escape')
 fresh.order('boost')
 assert(!s.escape && !s.guard)
 
+// Propulsion loss ends command authority. Wing shots already in flight
+// still arrive, and all subsequent damage follows the simulation clock.
+for (const seed of [0.3, 0.5, 0.85, 0]) {
+  const events = []
+  const loss = encounter(seed, (e) => events.push(e))
+  const ship = loss.state
+  while (!ship.end && ship.time < 75) loss.advance(1 / 60)
+  assert.equal(ship.phase, 'defeat')
+  const f = ship.failure
+  const frozen = ship.end
+  const inbound = ship.incoming.slice()
+  if (seed === 0.3) assert(inbound.length > 0)
+  const start = distance(ship)
+  const hits = ship.breaches
+  assert.equal(f.stage, 'disabled')
+  for (const action of ['escape', 'boost', 'fire', 'torpedo']) loss.order(action)
+  loss.advance(4, { fire: true, x: 1 })
+  assert.equal(f.stage, 'fractured')
+  assert.equal(f.pressure, 1)
+  assert(f.strikes >= 4 && ship.breaches === hits + f.strikes)
+  assert(!ship.guard && !ship.escape && !ship.shots.length && !ship.pulses.length)
+  for (const shot of inbound) assert(events.some((e) => e.kind === 'breach' && e.shot === shot))
+  loss.advance(3)
+  const last = ship.incoming.at(-1)
+  assert(last.heavy && last.origin && !f.opened)
+  assert.deepEqual(impactPoint(ship, last), f.point)
+  assert(distance(ship) < start)
+  loss.advance(0.5)
+  assert.equal(f.stage, 'venting')
+  assert(f.opened >= last.born + last.duration && f.opened < last.born + last.duration + 0.018)
+  assert.deepEqual(events.find((e) => e.kind === 'vent').point, f.point)
+  assert.equal(events.filter((e) => ['heavy', 'plasma'].includes(e.kind) && e.born > frozen).length, 7)
+  let pressure = 1
+  while (ship.time < f.opened + ventTime + 0.1) {
+    loss.advance(1 / 60)
+    assert(f.pressure <= pressure && f.pressure >= 0)
+    pressure = f.pressure
+  }
+  assert.equal(f.stage, 'vacuum')
+  assert.equal(pressure, 0)
+  const count = events.length
+  loss.advance(10)
+  assert.equal(ship.end, frozen)
+  assert.equal(events.length, count)
+  assert.equal(events.filter((e) => e.kind === 'defeat').length, 1)
+  assert.equal(events.filter((e) => e.kind === 'vent').length, 1)
+  const batched = encounter(seed)
+  batched.advance(ship.time)
+  assert.deepEqual(batched.state.failure, f)
+}
+
 // Counterplay depends on time of impact. A late launch must not erase
 // a salvo already on its way to the Enterprise.
 for (const early of [false, true]) {
@@ -163,6 +215,7 @@ assert.equal(avoid.state.escape, 0)
 avoid.order('escape')
 avoid.advance(5)
 assert.equal(avoid.state.phase, 'retreat')
+assert.equal(avoid.state.failure, null)
 
 // Check both new hard stops, including the instrument's wider orbital range.
 const forward = encounter(0.3)
@@ -298,6 +351,7 @@ grouped.advance(68)
 for (let i = 0; i < 68 * 24; i++) sliced.advance(1 / 24)
 assert.deepEqual(grouped.state, sliced.state)
 assert.equal(grouped.state.phase, 'victory')
+assert.equal(grouped.state.failure, null)
 const passes = new Set()
 const times = []
 let won = 0,

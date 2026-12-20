@@ -1,4 +1,4 @@
-import { impactPoint, incomingPoint } from './encounter.js'
+import { impactPoint, incomingPoint, ventTime } from './encounter.js'
 import { phaserTakes, sample } from './foley.js'
 
 const clamp = (v) => Math.max(-0.96, Math.min(0.96, v))
@@ -96,13 +96,13 @@ export function combatMix(ctx, destination) {
     for (let i = voices.length - 1; i >= 0; i--) {
       if (voices[i].until <= when) voices.splice(i, 1)
     }
-    function voice(name, gain, pitch = 1, pos = pan, delay = 0, path = outside) {
+    function voice(name, gain, pitch = 1, pos = pan, delay = 0, path = outside, take = variant) {
       if (voices.length >= 52) return
       const at = when + delay
       const source = ctx.createBufferSource(),
         volume = ctx.createGain(),
         stereo = ctx.createStereoPanner()
-      source.buffer = sample(ctx, name, variant)
+      source.buffer = sample(ctx, name, take)
       const speed = tune * pitch
       source.playbackRate.value = speed
       stereo.pan.value = clamp(pos)
@@ -137,7 +137,7 @@ export function combatMix(ctx, destination) {
       if (shot) inbound.set(shot.id, fly)
     }
     if (shot && ['breach', 'shield', 'miss'].includes(kind)) inbound.delete(shot.id)
-    if (['victory', 'defeat', 'retreat'].includes(kind)) {
+    if (['victory', 'retreat'].includes(kind)) {
       for (const v of inbound.values()) {
         v.volume.gain.cancelScheduledValues(when)
         v.volume.gain.setTargetAtTime(0, when, 0.039)
@@ -248,6 +248,35 @@ export function combatMix(ctx, destination) {
         }
         break
       }
+      case 'vent': {
+        // Laminated glass gives way. Overlap the wind and plume takes
+        // through two narrowing filters as the bridge loses atmosphere.
+        const direction = clamp((point.x - earX) * rightX * 0.52 + (point.z - earZ) * rightZ * 0.23)
+        voice('splinter', 0.53, 1.48, direction, 0.06, room)
+        voice('collapse', 0.39, 0.74, -direction, 0.28, room)
+        voice('vent', 0.5, 0.69, direction, 0.12, room, 2)
+        for (const sign of [-1, 1]) {
+          const air = ctx.createBiquadFilter()
+          air.type = sign === 1 ? 'bandpass' : 'lowpass'
+          air.Q.value = sign === 1 ? 0.64 : -2
+          air.frequency.setValueAtTime(sign === 1 ? 3900 : 2450, when)
+          air.frequency.exponentialRampToValueAtTime(sign === 1 ? 870 : 285, when + ventTime)
+          air.connect(room)
+          for (let i = 0; i < 5; i++) {
+            const delay = 0.11 + i * 0.72 + random() * 0.12
+            const speed = (sign === 1 ? 1.18 : 0.91) - i * 0.089
+            const place = direction * (0.8 - 0.13 * i) + sign * (0.35 + 0.08 * i)
+            const v = voice('vent', 1, speed, place, delay, air, sign === 1 ? 0 : 1)
+            if (!v) continue
+            const level = v.volume.gain
+            const at = when + delay
+            level.setValueAtTime(0, at)
+            level.linearRampToValueAtTime(sign === 1 ? 0.76 : 0.59, at + 0.145)
+            level.setTargetAtTime(0, at + 0.64, 0.22)
+          }
+        }
+        break
+      }
       case 'impulse':
         voice('turbine', 0.3, 1, side * 0.44)
         break
@@ -280,6 +309,9 @@ export function combatMix(ctx, destination) {
     }
   }
   function track(state, when = ctx.currentTime) {
+    if (state.failure?.opened) {
+      bus.gain.setTargetAtTime(Math.sqrt(state.failure.pressure), when, 0.072)
+    }
     if (!inbound.size) return
     for (const shot of state.incoming) {
       const voice = inbound.get(shot.id)

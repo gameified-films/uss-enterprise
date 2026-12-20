@@ -37,7 +37,9 @@ Both views stay on the bridge. The wide tactical view follows the action during 
 
 Combat audio uses measurements of short effects from *Star Trek* (2009) and *Star Trek Into Darkness* (2013). The browser synthesizes new sounds from changes in pitch and energy across 27 frequency bands. It prepares the sound bank during the approach to Kharon. [The measurements](src/combat/contours.json) are included in the build. There are no film clips, voices or music in the combat bank. The entrance music is unchanged.
 
-Dodge or boost before impact to protect the bridge. A heavy torpedo can overload a relay even when shields absorb the hit. Once shields fail, shots can tear up the bow, flanks and aft quarters or hit the bridge directly. Watch for falling panels, shorted consoles and cracks high on the glass. The damage stays in place as you walk around. The controls keep working. Press **6** to see the hull damage at Engineering or **7** to look back at the rear stations.
+Dodge or boost before impact to protect the bridge. A heavy torpedo can overload a relay even when shields absorb the hit. Once shields fail, shots can tear up the bow, flanks and aft quarters or hit the bridge directly. Watch for falling panels, shorted consoles and cracks high on the glass. The damage stays in place as you walk around. You can keep giving orders until the hull reaches zero. Press **6** to see the hull damage at Engineering or **7** to look back at the rear stations.
+
+**At zero hull**, the ship loses propulsion and weapons. The warbird closes in and keeps firing. Watch the cracks spread across the forward glass. When the last heavy shot punches through, air and loose wreckage rush out. The pressure gauge falls and the bridge goes quiet. You can still switch views with **B** or pause with **Esc**. To see the sequence, leave Auto battle off and let the ship take fire.
 
 After a win or loss, **J** starts a rematch and **C** repairs the ship and restores course control. A successful retreat carries damage through departure and repairs the ship at Sol. The battle runs entirely in the browser, with synthesized sound and no new downloads.
 
