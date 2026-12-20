@@ -1,4 +1,4 @@
-import { impactPoint, incomingPoint, releaseTime, ventTime } from './encounter.js'
+import { consoleDelay, impactPoint, incomingPoint, releaseTime, ventTime } from './encounter.js'
 import { phaserTakes, sample } from './foley.js'
 
 const clamp = (v) => Math.max(-0.96, Math.min(0.96, v))
@@ -258,6 +258,15 @@ export function combatMix(ctx, destination) {
         voice('tail', 0.38, 0.67, -direction * 0.21, 0.093, pressure)
         voice('collapse', 0.36, 0.69, -direction, 0.37, room, 2)
         voice('vent', 0.46, 0.69, direction, 0.12, room, 2)
+        // The second thump comes from the console, closer to the listener
+        // than the window. Keep it on the same pressure envelope.
+        if (event.console) {
+          const { x, z } = event.console
+          const at = clamp((x - earX) * rightX * 0.59 + (z - earZ) * rightZ * 0.35)
+          voice('crush', 0.54, 0.82, at, consoleDelay, room, 1)
+          voice('arc', 0.33, 0.96, at, consoleDelay + 0.038, room, 0)
+          voice('conduit', 0.31, 0.84, at, consoleDelay + 0.21, room, 1)
+        }
         for (const [delay, gain, speed] of [
           [0.087, 0.34, 2.1],
           [0.19, 0.21, 1.41],

@@ -29,8 +29,8 @@ import {
 
 // Floor levels are also read by the walk controller.
 export const level = { lower: 0, helm: 0.15, command: 0.32, ring: 0.32 }
-export const helmZ = -1.48,
-  commandZ = 1.1
+export { helmZ } from './layout.js'
+export const commandZ = 1.1
 const steps = [
   { r: 3.55, y: 0.15, a: 52, b: 117 },
   { r: 3.89, y: 0.32, a: 39.6, b: 130 },

@@ -77,6 +77,7 @@ export function fireballs(scene) {
   mesh.renderOrder = 1
   scene.add(mesh)
   return {
+    mesh,
     begin() {
       geo.instanceCount = 0
     },

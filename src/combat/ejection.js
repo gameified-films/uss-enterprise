@@ -1,7 +1,10 @@
 import * as T from 'three'
 import { ease } from '../course.js'
 import { findHold, makeGlove } from './handhold.js'
-import { releaseTime, tumbleTime, ventTime } from './encounter.js'
+import { consoleDelay, releaseTime, tumbleTime, ventTime } from './encounter.js'
+
+// Finish the turn before the first exterior round lands at 0.9 seconds.
+export const turnTime = 0.8
 
 // The loose panels and the eye share the pressure jet's velocity in the
 // ship frame. Once past the lip they coast, independent of the view.
@@ -46,14 +49,25 @@ export function ejection(reduced, seats = []) {
     eye.far = 720
     const wide = T.MathUtils.clamp(68 + (1.24 - eye.aspect) * 24, 68, 91)
     eye.fov = T.MathUtils.lerp(fov, wide, ease(0.05, 1, u))
+    const roll = side * (0.22 * u + 0.038 * Math.sin(u * 14))
+    const portrait = 1 - ease(0.55, 1.35, eye.aspect)
     if (!f.outside) {
       const freed = hold ? Math.max(0, (age - releaseTime) / (ventTime - releaseTime)) : u
       const pull = freed ** (hold ? 2.03 : 2.35)
       eye.position.lerpVectors(start, f.point, pull)
       eye.position.y += 0.58 * Math.sin(Math.PI * pull)
-      const roll = reduced ? 0 : side * (0.22 * u + 0.038 * Math.sin(u * 14))
-      eye.rotation.set(pitch * u, -0.09 * side * (1 - u), roll, 'YXZ')
+      eye.rotation.set(pitch * u, -0.09 * side * (1 - u), reduced ? 0 : roll, 'YXZ')
       eye.quaternion.slerp(gaze, 1 - ease(0, 0.77, u))
+      if (seated?.seated && portrait) {
+        const follow = ease(0, 0.26, age) * (1 - ease(0.43, 0.88, age))
+        eye.rotateY(-side * 0.196 * portrait * follow)
+      }
+      const impact = age - consoleDelay
+      if (!reduced && impact > 0 && impact < 0.34) {
+        const kick = Math.sin(impact * 28) * Math.exp(-impact * 12) * (1 - ease(0.24, 0.34, impact))
+        eye.rotateX(0.052 * kick)
+        eye.rotateZ(side * 0.037 * kick)
+      }
       if (hold) {
         const tension =
           ease(0.045, reduced ? 0.76 : 0.55, age) * (1 - ease(releaseTime - 0.095, releaseTime + 0.54, age))
@@ -62,28 +76,30 @@ export function ejection(reduced, seats = []) {
         eye.position.addScaledVector(reach, 0.22 * tension)
         eye.position.y += tension * (0.047 * strain + (reduced ? 0 : 0.006 * Math.sin(age * 49)))
         eye.position.z -= 0.079 * strain * tension
+        // The fingers catch first. Let the console burst register before
+        // looking down at the grip.
         const look = eye.quaternion.clone()
         const aim = hold.point.clone()
         aim.y += hold.kind === 'armrest' ? 0.169 + 0.047 * strain : 0.105 + 0.025 * strain
         if (hold.kind === 'armrest') aim.z -= 0.082 * strain
         eye.lookAt(aim)
         if (!reduced) eye.rotateZ(side * tension * (0.048 + 0.008 * Math.sin(32 * age)))
-        eye.quaternion.slerp(look, 1 - tension)
+        eye.quaternion.slerp(look, 1 - tension * ease(0.28, 0.78, age))
       }
     } else {
       eye.position.copy(ballistic(f.point, seconds))
-      // Cut on the flying glass to look back along the escape vector.
-      // Keep a gentle bank about that sightline. Leave space below the
-      // saucer for the result, without following the attacking ship.
-      const portrait = 1 - ease(0.55, 1.35, eye.aspect)
+      // Match the orientation at the pane. Swing across the saucer on
+      // the way out, then ease into the slow bank looking back at the ship.
       const settle = ease(1.1, tumbleTime, seconds)
       const depression = 0.568 - 0.087 * portrait
       const bank = 0.192 - 0.34 * ease(0, 4.66, seconds) + 0.18 * ease(4.66, tumbleTime, seconds)
-      const yaw = Math.PI - side * (0.209 + (reduced ? 0 : 0.035 * Math.sin(seconds * 0.57)))
+      const yaw = side * (Math.PI - 0.209 - (reduced ? 0 : 0.035 * Math.sin(seconds * 0.57)))
+      const turn = reduced ? 1 : ease(0, turnTime, seconds)
+      const tilt = -0.303 - (depression - 0.303) * settle
       eye.rotation.set(
-        reduced ? -depression : -0.303 - (depression - 0.303) * settle,
-        yaw,
-        reduced ? 0 : side * bank,
+        reduced ? -depression : T.MathUtils.lerp(pitch, tilt, turn) - 0.11 * Math.sin(turn * Math.PI),
+        yaw * turn,
+        reduced ? 0 : T.MathUtils.lerp(roll, side * bank, turn),
         'YXZ',
       )
       // Give the loose engine room to coast on narrow screens. Hold a

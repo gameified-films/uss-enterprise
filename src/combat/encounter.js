@@ -1,5 +1,5 @@
 import { ease } from '../course.js'
-import { glassZ } from '../layout.js'
+import { glassZ, helmZ, span } from '../layout.js'
 import { bridgeCrew } from './crew.js'
 
 // Simulation coordinates are the bridge's coordinates. Forward is -Z.
@@ -12,6 +12,8 @@ export const brace = 2.15
 export const jump = 5
 // The camera crosses the pane on the same tick the cabin empties.
 export const ventTime = 2.7
+// Nine ticks from the shattered pane to the sloped flight console.
+export const consoleDelay = 9 / 60
 export const releaseTime = 1.55
 export const tumbleTime = 8.5
 export const chargeTime = 2.75
@@ -549,7 +551,8 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
         if (shot.glass && heavy) {
           f.stage = 'venting'
           f.opened = s.time
-          emit('vent', p)
+          f.console = { x: Math.sign(p.x) * 1.12, y: 1.113, z: helmZ * span - 0.09 }
+          emit('vent', p, { console: f.console })
         }
       } else if (!s.hull) end('defeat')
     }

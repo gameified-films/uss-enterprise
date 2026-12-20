@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { faultOrigin, impactPoint, incomingPoint, maxFaults, socket } from './encounter.js'
+import { consoleDelay, faultOrigin, impactPoint, incomingPoint, maxFaults, socket } from './encounter.js'
 
 // Glazing, bridge spill and recoil read the same short history.
 // XYZ = local point, W = irradiance. One slot per light type keeps the
@@ -14,10 +14,38 @@ export const flashes = {
 // material pass and the software renderer's depth reconstruction.
 export const damageLights = {
   blackout: { value: 0 },
+  consoleGlow: { value: 0 },
+  consoleHit: { value: new T.Vector4(0, 0, 0, -1) },
   faults: { value: 0 },
   feeds: { value: Array.from({ length: maxFaults }, () => new T.Vector4()) },
 }
+// Shared by the desk housing and the animated display over it. Test in
+// world space because other stations share the same display material.
+export const puncture = /* glsl */ `
+  uniform vec4 consoleHit;
+  uniform float consoleGlow;
+  vec3 tornConsole(vec3 color,vec3 p){
+    if(consoleHit.w<0.)return color;
+    vec3 q=p-consoleHit.xyz;
+    float r2=dot(q,q);
+    float age=consoleHit.w;
+    color+=vec3(.95,.22,.018)*(.12+color)*consoleGlow/(1.+1.8*r2);
+    if(r2>1.2 || abs(q.y)>.29)return color;
+    float grain=fract(47.3*fract(dot(floor(p*215.),vec3(.043,.219,.837))));
+    vec2 uv=q.xz*vec2(2.57,4.4);
+    float theta=atan(uv.y,uv.x);
+    float tears=.08*sin(theta*7.)+.046*cos(theta*18.)+.095*grain;
+    float d=length(uv)+tears;
+    float border=d-.87*smoothstep(0.,.09,age);
+    if(border<0. && q.y+.187*q.z>-.128 )discard;
+    float ash=(1.-smoothstep(.05,1.47,border+.24*grain))*smoothstep(0.,.094,age);
+    color=mix(color,vec3(.009,.006,.006)+.02*grain+color*.055,ash);
+    float rim=exp(-abs(border)*12.)*(.2+grain)*exp(-age*.53);
+    return color+vec3(1.5,.2,.009)*rim;
+  }
+`
 export const scorched = /* glsl */ `
+  ${puncture}
   uniform float blackout;
   uniform int faults;
   uniform vec4 feeds[${maxFaults}];
@@ -38,7 +66,7 @@ export const scorched = /* glsl */ `
       color+=vec3(.33,.57,1.)*power*(.13+color)/(1.+3.7*d);
       color+=vec3(.42,.062,.004)*exp(-d*8.)*(.39+power)*(.84+.16*grain);
     }
-    return color;
+    return tornConsole(color,p);
   }
 `
 export const breaker = { value: new T.Vector3() }
@@ -50,6 +78,16 @@ export function response(s, reduced) {
   breaker.value.setScalar(0)
   damageLights.faults.value = s?.faults.length ?? 0
   const f = s?.failure
+  const hit = damageLights.consoleHit.value
+  hit.w = -1
+  damageLights.consoleGlow.value = 0
+  if (f?.console && !f.outside) {
+    hit.set(f.console.x, f.console.y, f.console.z, s.time - f.opened - consoleDelay)
+    if (Math.abs(hit.w) < 1e-6) hit.w = 0
+    if (hit.w >= 0)
+      damageLights.consoleGlow.value =
+        (reduced ? 0.35 : 1) * (4.4 * Math.exp(-5 * hit.w) + 0.65 * Math.exp(-1.23 * hit.w))
+  }
   damageLights.blackout.value = f ? Math.min(0.45, 0.12 + f.strikes * 0.047) + 0.55 * (1 - f.pressure) : 0
   if (!s) return
   const dim = reduced ? 0.22 : 1

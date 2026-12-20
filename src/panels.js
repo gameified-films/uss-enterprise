@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { breaker, damageLights } from './combat/response.js'
+import { breaker, damageLights, puncture } from './combat/response.js'
 import { combatUniforms } from './combat/exterior.js'
 import { maxScars } from './combat/encounter.js'
 
@@ -60,6 +60,14 @@ export function panel(kind, variant = 0) {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.breaker = breaker
       shader.uniforms.blackout = damageLights.blackout
+      shader.uniforms.consoleHit = damageLights.consoleHit
+      shader.uniforms.consoleGlow = damageLights.consoleGlow
+      shader.vertexShader =
+        'varying vec3 panelPoint;\n' +
+        shader.vertexShader.replace(
+          '#include <worldpos_vertex>',
+          '#include <worldpos_vertex>\n panelPoint = (modelMatrix * vec4(transformed,1.)).xyz;',
+        )
       shader.uniforms.screenTime = seconds
       shader.uniforms.planUV = { value: planUV }
       shader.uniforms.wounds = combatUniforms.wounds
@@ -72,6 +80,8 @@ export function panel(kind, variant = 0) {
       shader.fragmentShader =
         `
         uniform vec3 breaker;
+        varying vec3 panelPoint;
+        ${puncture}
         uniform float blackout;
         uniform float screenTime, displayType, channel;
         uniform vec4 readiness, planUV;
@@ -162,6 +172,7 @@ export function panel(kind, variant = 0) {
             diffuseColor.rgb*=1.-min(.98,side*(.45+vignette));
             diffuseColor.rgb+=vec3(.83,.11,.02)*side*vignette*step(.93,split)*.5;
           }
+          diffuseColor.rgb=tornConsole(diffuseColor.rgb,panelPoint);
         }
       `,
         )

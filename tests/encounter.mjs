@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { ejection } from '../src/combat/ejection.js'
+import { ejection, turnTime } from '../src/combat/ejection.js'
+import { damageLights, response } from '../src/combat/response.js'
 import { driftNacelle } from '../src/combat/nacelle.js'
 import { findHold } from '../src/combat/handhold.js'
 import {
@@ -8,6 +9,7 @@ import {
   distance,
   limits,
   maxFaults,
+  consoleDelay,
   ventTime,
   releaseTime,
   tumbleTime,
@@ -149,7 +151,20 @@ for (const seed of [0.3, 0.5, 0.85, 0]) {
   loss.advance(0.5)
   assert.equal(f.stage, 'venting')
   assert(f.opened >= last.born + last.duration && f.opened < last.born + last.duration + 0.018)
-  assert.deepEqual(events.find((e) => e.kind === 'vent').point, f.point)
+  const vent = events.find((e) => e.kind === 'vent')
+  assert.deepEqual(vent.point, f.point)
+  assert.deepEqual(vent.console, f.console)
+  assert(
+    Math.sign(f.console.x) === Math.sign(f.point.x) && f.console.z > f.point.z + 4 && f.console.y < f.point.y,
+  )
+  const scorch = damageLights.consoleHit.value
+  response({ ...ship, time: f.opened + consoleDelay - 1 / 60 }, false)
+  assert(scorch.w < 0 && !damageLights.consoleGlow.value)
+  response({ ...ship, time: f.opened + consoleDelay }, false)
+  assert.equal(scorch.w, 0)
+  assert(new T.Vector3().copy(scorch).distanceTo(f.console) < 1e-6 && damageLights.consoleGlow.value > 0)
+  response(null, false)
+  assert(scorch.w < 0 && !damageLights.consoleGlow.value)
   assert.equal(events.filter((e) => ['heavy', 'plasma'].includes(e.kind) && e.born > frozen).length, 7)
   let pressure = 1
   while (ship.time < f.opened + ventTime + 0.1) {
@@ -192,7 +207,7 @@ for (const seed of [0.3, 0.5, 0.85, 0]) {
   assert.deepEqual(batched.state.failure, f)
 }
 
-// Both breach directions keep the bridge in frame while the damaged
+// Both breach directions sweep past the bow, then frame the ship while the damaged
 // engine separates as one rigid body. Check every tick and reuse the
 // matrix across restarts to catch stale transforms.
 const drift = new T.Matrix4()
@@ -215,16 +230,33 @@ for (const seed of [0.3, 0.85]) {
       const camera = new T.PerspectiveCamera(55, aspect)
       let previous,
         angle = 0,
+        sweep = 0,
         distance = 0
+      assert(turnTime < 0.9)
+      const seam = path(camera, { time: f.outside, failure: { ...f, outside: 0 } }, f.outside).eye
+      const exit = seam.quaternion.clone()
+      const exitFov = seam.fov
       for (let i = 0; i <= 510; i++) {
         const time = f.outside + i / 60
         const { eye } = path(camera, { time, failure: f }, time)
         const target = new T.Vector3().project(eye)
-        assert(Math.abs(target.x) < 0.24 && Math.abs(target.y) < 0.42 && Math.abs(target.z) < 1)
+        if (!i && !reduced) {
+          assert(eye.quaternion.angleTo(exit) < 1e-6)
+          assert(Math.abs(eye.fov - exitFov) < 1e-6)
+          assert(eye.getWorldDirection(new T.Vector3()).z < -0.97)
+        }
+        if (reduced || i >= turnTime * 60)
+          assert(Math.abs(target.x) < 0.24 && Math.abs(target.y) < 0.42 && Math.abs(target.z) < 1)
+        if (!reduced && i === turnTime * 30) assert(eye.getWorldDirection(new T.Vector3()).x * side > 0.9)
         if (previous) {
           const delta = previous.angleTo(eye.quaternion)
-          assert(delta < 0.0025)
-          angle += delta
+          if (!reduced && i <= turnTime * 60) {
+            assert(delta < 0.096)
+            sweep += delta
+          } else {
+            assert(delta < 0.0025)
+            angle += delta
+          }
         }
         previous = eye.quaternion.clone()
         if (time < engine.severed) continue
@@ -241,6 +273,7 @@ for (const seed of [0.3, 0.85]) {
         }
       }
       assert(distance > 45)
+      assert(reduced ? sweep === 0 : sweep > 2.8 && sweep < 3.1)
       assert(reduced ? angle < 0.0001 : angle > 0.3 && angle < 0.75)
     }
 }

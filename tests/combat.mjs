@@ -110,6 +110,27 @@ try {
         const u = room.room.getObjectByName('Forward observation glass').material.uniforms
         const f = s?.failure
         const shards = tour.scene.getObjectByName('Window splinters')
+        const fire = tour.scene.getObjectByName('Console fire')
+        const since = f?.opened ? s.time - f.opened : -1
+        if (since > 0.35 && since < 0.73) {
+          if (!fire?.visible || !fire.geometry.instanceCount) throw Error('Missing interior blast')
+          const centers = fire.geometry.attributes.centerSize
+          if (Math.abs(centers.getX(0) - f.console.x) > 0.55 || centers.getZ(0) < f.console.z)
+            throw Error('Blast missed flight console')
+        }
+        if ((since < 0.14 || since > 1.6) && fire?.visible) throw Error('Stale console fire')
+        if (since > 0.05 && since < 0.14) {
+          const pulse = tour.scene.getObjectByName('Bridge discharge').geometry
+          const a = pulse.attributes.startSize,
+            b = pulse.attributes.endStyle
+          if (
+            b.getW(0) !== 6 ||
+            Math.abs(a.getZ(0) - f.point.z) > 0.02 ||
+            b.getZ(0) <= a.getZ(0) + 1 ||
+            b.getZ(0) >= f.console.z
+          )
+            throw Error('The shot did not cross the glass')
+        }
         if (tour.scene.getObjectByName('Emergency handhold')) throw Error('Glove persisted after rendering')
         if (f?.opened && !f.outside && s.time - f.opened > 0.25 && s.time - f.opened < 2.3) {
           const flow = tour.scene.getObjectByName('Bridge discharge').geometry
@@ -215,7 +236,9 @@ try {
     async function layouts(where) {
       for (const [width, height] of sizes) {
         await page.setViewportSize({ width, height })
-        await page.waitForTimeout(80)
+        // Inspection mode renders on demand. Let the resize handler update
+        // the drawing buffer and projection before the next capture.
+        await page.waitForFunction(() => tour.camera.aspect === innerWidth / innerHeight)
         await accessible(where + ' at ' + width)
       }
     }
@@ -364,7 +387,12 @@ try {
     await step(4.5)
     assert.equal((await state()).failure.stage, 'fractured')
     await draw('fracture')
-    await step(3.07)
+    const cracked = await state()
+    await step(cracked.end + 7.35 - cracked.time)
+    const early = await state()
+    assert(early.time - early.failure.opened > 0.05 && early.time - early.failure.opened < 0.12)
+    await draw('penetration')
+    await step(0.35)
     const leak = await state()
     assert.equal(leak.failure.stage, 'venting')
     assert.match(await page.textContent('#tacticalStatus'), /Venting.*kPa/)
@@ -394,7 +422,9 @@ try {
     await click('#resumeGame')
     for (const k of ['1', 'e', 'b', 'j', 'i']) await key(k)
     assert.deepEqual(await state(), outside)
-    await step(outside.failure.outside + 3 - outside.time)
+    await step(outside.failure.outside + 0.4 - outside.time)
+    await draw('turn')
+    await step(outside.failure.outside + 3 - (await state()).time)
     assert.equal((await state()).failure.nacelle.severed, 0)
     await draw('nacelle')
     await step(outside.failure.outside + 7.25 - (await state()).time)
