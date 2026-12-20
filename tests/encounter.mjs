@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {
   encounter,
+  distance,
   limits,
   maxFaults,
   incomingPoint,
@@ -67,11 +68,11 @@ fresh.order('torpedo')
 assert.equal(s.torpedo, reload)
 fresh.order('torpedo')
 assert.equal(s.shots.length, 1)
-fresh.advance(0.9, { fire: true })
+fresh.advance(s.shots[0].duration + 0.02, { fire: true })
 assert.equal(s.shots.length, 0)
 assert(s.enemyShield < 100 && s.hits >= 3)
 assert.equal(s.enemyHull, 100)
-fresh.advance(2.5, { fire: true })
+moveTo(fresh, 6.05, { fire: true })
 assert(s.overheat)
 const first = s.hits
 fresh.advance(0.8, { fire: true })
@@ -79,20 +80,21 @@ assert.equal(s.hits, first)
 fresh.advance(3.6)
 assert(!s.overheat && !s.torpedo && s.heat < 2)
 assert(s.shield < 100 && s.hull === 100 && s.scars.length === 0)
-moveTo(fresh, 15)
+moveTo(fresh, 18)
 assert(!s.lock && s.visibility === 0)
 fresh.order('torpedo')
 assert.equal(s.torpedo, 0)
 fresh.order('fire')
 assert.equal(s.hits, first)
-moveTo(fresh, 18.3)
+moveTo(fresh, 22.1)
 assert(s.lock && s.incoming.length > 0)
-moveTo(fresh, 19.2)
+const impact = s.incoming[1].born + s.incoming[1].duration
+moveTo(fresh, impact - 0.04)
 assert.equal(s.shield, 0)
 assert.equal(s.hull, 100)
 const hole = impactPoint(s, s.incoming[0])
-moveTo(fresh, 19.4)
-assert.equal(s.hull, 85)
+moveTo(fresh, impact + 0.04)
+assert.equal(s.hull, 87)
 assert.equal(s.scars.length, 1)
 assert.equal(s.scars[0].x, hole.x)
 assert.equal(s.scars[0].z, hole.z)
@@ -115,7 +117,7 @@ assert(!s.escape && !s.guard)
 for (const early of [false, true]) {
   const counter = encounter(0.3)
   const a = counter.state
-  moveTo(counter, 11)
+  moveTo(counter, 12.65)
   assert(charging(a))
   const release = a.nextVolley
   if (!early) moveTo(counter, release - 0.25)
@@ -125,7 +127,7 @@ for (const early of [false, true]) {
   assert.equal(a.interrupted, early ? 1 : 0)
   assert.equal(a.incoming.length, early ? 0 : 1)
   assert.equal(a.disruption > 0, early)
-  if (early) assert(a.enemyShield < 75 && a.enemyHull === 100)
+  if (early) assert(a.enemyShield === 76 && a.enemyHull === 100)
   else assert(a.incoming[0].heavy)
 }
 
@@ -172,12 +174,18 @@ assert.deepEqual([reverse.state.x, reverse.state.forward], [-56, -45])
 assert(-forward.state.target.z < -reverse.state.target.z)
 assert.equal(forward.state.vx, 0)
 assert.equal(reverse.state.speed, 0)
+forward.advance(6, { forward: 1 })
+reverse.advance(6, { forward: -1 })
+assert(forward.state.parallax.y > 0.04 && forward.state.parallax.y < 0.045)
+assert(reverse.state.parallax.y < -0.031 && reverse.state.parallax.y > -0.033)
+assert(distance(reverse.state) - distance(forward.state) > 55)
+assert(torpedoTime(reverse.state) > torpedoTime(forward.state))
 
 // Neither a braced heavy torpedo nor a clean miss should trip the bridge.
 for (const defend of ['boost', 'dodge', 'idle']) {
   const sim = encounter(0.3)
   const { state } = sim
-  sim.advance(12.34)
+  sim.advance(14.82)
   assert.equal(state.incoming.length, 1)
   assert(state.incoming[0].heavy)
   if (defend === 'boost') sim.order('boost')
@@ -198,7 +206,7 @@ const hits = []
 const exposed = encounter(0.3, (e) => {
   if (e.kind === 'breach' || e.kind === 'overload') hits.push(e)
 })
-exposed.advance(27)
+exposed.advance(33.3)
 const damage = exposed.state
 assert.deepEqual(
   damage.faults.map((f) => f.site),
@@ -249,6 +257,83 @@ function replay(parts) {
 }
 for (const parts of [1, 17, 60, 144, 300, 720]) assert.deepEqual(replay(parts), replay(40))
 
+// Delegation is per station. Held inputs take priority and leave the
+// other stations active. All three step on simulated time, including the
+// grace period after the last input and the timing of the next boost.
+const all = { helm: true, tactical: true, shields: true }
+const team = encounter(0.3, undefined, all)
+const officers = team.state.crew
+assert.deepEqual(officers.assigned, all)
+team.delegate('tactical', false)
+team.advance(4.1)
+assert.equal(team.state.hits, 0)
+assert.equal(team.state.enemyShield, 100)
+assert(Math.abs(team.state.forward) > 3)
+team.delegate('tactical', true)
+team.advance(3.7, { forward: -1 })
+assert.equal(officers.controls.forward, -1)
+assert(team.state.hits > 0)
+assert.equal(officers.reports.helm, 'Captain override')
+team.advance(2.4)
+assert.equal(officers.controls.forward, 0)
+team.advance(0.2)
+assert.notEqual(officers.reports.helm, 'Captain override')
+assert(team.state.recharge > 0, 'Shields have already boosted')
+team.order('torpedo')
+team.order('boost')
+team.advance(0.1)
+assert.equal(officers.reports.tactical, 'Captain override')
+assert.equal(officers.reports.shields, 'Captain override')
+assert(!team.state.guard && team.state.torpedo > 0, 'Override cannot bypass cooldown')
+team.advance(3)
+assert(Object.values(officers.reports).every((v) => v && v !== 'Captain override'))
+team.order('escape')
+team.advance(5.2)
+assert.equal(team.state.phase, 'retreat')
+assert.equal(team.state.escape, 0)
+
+const grouped = encounter(0.3, undefined, all)
+const sliced = encounter(0.3, undefined, all)
+grouped.advance(68)
+for (let i = 0; i < 68 * 24; i++) sliced.advance(1 / 24)
+assert.deepEqual(grouped.state, sliced.state)
+assert.equal(grouped.state.phase, 'victory')
+const passes = new Set()
+const times = []
+let won = 0,
+  interrupted = 0,
+  defended = 0,
+  dodged = 0
+for (let n = 0; n < 100; n++) {
+  const sim = encounter(n / 100, undefined, all)
+  const s = sim.state
+  let last = null
+  for (let tick = 0; tick < 900 && !s.end; tick++) {
+    sim.advance(0.1)
+    assert(!s.escape)
+    if (s.time < 0.5) assert(distance(s) > 400)
+    assert(distance(s) >= 182 && distance(s) < 520)
+    if (last !== null) assert(Math.abs(last - distance(s)) < 10)
+    last = distance(s)
+    if (s.lock) passes.add(s.pass)
+    assert(Math.abs(s.parallax.x) < 0.019 && Math.abs(s.parallax.y) < 0.045)
+    assert(Object.values(s.framing).every(Number.isFinite))
+  }
+  assert(s.end > 35 && s.end < 90)
+  assert(s.phase === 'victory' || s.phase === 'defeat')
+  if (s.phase === 'victory') won++
+  interrupted += s.interrupted
+  defended += s.blocked
+  dodged += s.dodged
+  times.push(s.end)
+}
+times.sort((a, b) => a - b)
+assert(won >= 70 && won < 100)
+assert(times[50] > 49 && times[50] < 70 && times.at(-1) - times[0] > 10)
+assert.deepEqual(passes, new Set(['Approach', 'Attack run', 'High pass', 'Flanking pass']))
+assert(interrupted && defended && dodged)
+console.log('Crew in 100 battles', { won, medianSeconds: times[50], interrupted, defended, dodged })
+
 // Exercise many paths and both phases, checking outcomes via actual orders.
 for (let i = 0; i < 30; i++) {
   let sawCloak = false,
@@ -268,7 +353,7 @@ for (let i = 0; i < 30; i++) {
       s.x >= limits.left && s.x <= limits.right && s.forward <= limits.ahead && s.forward >= limits.astern,
     )
     assert(s.incoming.length <= 3 && s.shots.length <= 1 && s.events.length < 95)
-    assert(s.pulses.length <= 2 && s.burns.length <= 6)
+    assert(s.pulses.length <= 3 && s.burns.length <= 6)
     assert(Object.values(s.target).every(Number.isFinite))
   }
   assert(sawCloak && sawRush)
@@ -276,7 +361,7 @@ for (let i = 0; i < 30; i++) {
   assert.equal(s.enemyHull, 0)
   assert(s.dodged > 0)
   assert(!s.incoming.length && !s.shots.length)
-  assert(s.end > 15 && s.end < 70)
+  assert(s.end > 35 && s.end < 75)
   const idle = encounter(i / 30)
   idle.advance(70)
   assert.equal(idle.state.phase, 'defeat')

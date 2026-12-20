@@ -252,7 +252,74 @@ function wreckage(scene) {
   }
 }
 
+// The field lives in warbird coordinates. New impacts displace the two
+// previous ripples, so overlapping volleys still cost just one draw.
+function deflector(model) {
+  const hits = Array.from({ length: 3 }, () => new T.Vector4(0, 0, 1, 2))
+  const strength = { value: 0 }
+  const material = new T.ShaderMaterial({
+    uniforms: { hits: { value: hits }, strength },
+    transparent: true,
+    depthWrite: false,
+    blending: T.CustomBlending,
+    blendSrc: T.OneFactor,
+    blendDst: T.OneFactor,
+    vertexShader: `
+      varying vec3 field, eye, axis;
+      void main(){
+        field=position;
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        eye=-p.xyz;
+        axis=normalMatrix*normal;
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader: `
+      uniform vec4 hits[3];
+      uniform float strength;
+      varying vec3 field, eye, axis;
+      void main(){
+        float rim=pow(1.-clamp(dot(normalize(axis),normalize(eye)),0.,1.),2.);
+        vec3 f=normalize(field);
+        float band=0., halo=0.;
+        for(int i=0;i<3;i++){
+          float t=hits[i].w;
+          float r=distance(f,hits[i].xyz);
+          float wave=r-2.1*t;
+          float power=1.-smoothstep(.0,.88,t);
+          band+=power*(exp(-28.*abs(wave))+.24*exp(-34.*abs(wave+.21)));
+          halo+=power*exp(-3.7*abs(wave));
+        }
+        float grain=.75+.25*cos(21.*f.x+10.*f.z)*sin(36.*f.y);
+        vec3 cyan=vec3(.08,.66,1.);
+        vec3 edge=vec3(.22,1.,.74);
+        vec3 c=cyan*halo*(.16+.66*rim)*grain+edge*band*(.27+.53*rim);
+        gl_FragColor=vec4(c*strength,0.);
+      }`,
+  })
+  const shell = new T.Mesh(new T.SphereGeometry(1, 56, 28), material)
+  shell.scale.set(30.8, 10, 19)
+  shell.renderOrder = 1
+  model.add(shell)
+  return (s, dim) => {
+    let n = 0
+    for (let i = s.events.length - 1; i >= 0 && n < hits.length; i--) {
+      const hit = s.events[i]
+      const age = s.time - hit.born
+      if (age > 0.88) break
+      if (hit.kind !== 'strike' || !hit.shielded) continue
+      const { x, y, z } = hit.local
+      const { scale } = shell
+      const wave = hits[n++].set(x / scale.x, y / scale.y, z / scale.z, 0).normalize()
+      wave.w = age
+    }
+    shell.visible = n > 0 && !s.end
+    strength.value = s.visibility * dim
+    while (n < hits.length) hits[n++].w = 2
+  }
+}
+
 export function effects(scene, model) {
+  const ripple = deflector(model)
   const light = stream(scene),
     debris = wreckage(scene),
     fire = fireballs(scene)
@@ -332,8 +399,8 @@ export function effects(scene, model) {
     const pathPoint = plasma || mode === 'plasma' ? incomingPoint : lerp
     const q = pathPoint(a, b, u)
     const path = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z))
-    const tail = pathPoint(a, b, Math.max(0, u - (beam ? 38 : heavy ? 14 : 26) / path))
-    const wake = pathPoint(a, b, Math.max(0, u - (beam ? 76 : 44) / path))
+    const tail = pathPoint(a, b, Math.max(0, u - (beam ? 55 : heavy ? 24 : 35) / path))
+    const wake = pathPoint(a, b, Math.max(0, u - (beam ? 111 : 64) / path))
     const resolve = 1 + 0.76 * ease(162, 418, camDistance.distanceTo(q))
     size *= resolve
     const width = size * (beam ? 1.19 : 0.81)
@@ -371,6 +438,7 @@ export function effects(scene, model) {
     fast = quick
     streak = flare
     dim = reduced ? 0.29 : 1
+    ripple(s, dim)
     camDistance.copy(cam.position)
     light.begin(cam)
     debris.begin()
@@ -388,7 +456,7 @@ export function effects(scene, model) {
     u.damage.value = 1 - s.enemyHull / 100
     u.reveal.value = s.visibility * (s.phase === 'retreat' ? 1 - ease(0.1, 1.38, t - s.end) : 1)
     u.pulse.value = energy
-    u.fracture.value = s.phase === 'victory' ? t - s.end : 0
+    u.fracture.value = s.phase === 'victory' ? Math.max(0, (t - s.end - 0.54) * 0.81) : 0
     model.visible = u.reveal.value > 0.01 && u.fracture.value < 2.5
     const target = s.target
     model.position.copy(target)
@@ -519,9 +587,23 @@ export function effects(scene, model) {
       }
       if (e.kind === 'breach' && !e.shot?.bridge) burst(at, age, e.id, e.heavy ? 1.33 : 1, true)
       if (e.kind === 'victory') {
-        burst(at, age, e.id, 5, true)
-        glow(at, 145, white, 2.94 * streak * Math.exp(-age * 3.5), 3, 6.2)
-        glow(at, 96 * age, amber, 0.48 * dim * Math.exp(-age * 2.9), 2)
+        burst(at, age, e.id, 3.9, true)
+        const collapse = age - 0.86
+        if (collapse < 0) {
+          const draw = Math.max(0, 1 + collapse * 1.72)
+          glow(at, 62 - 48 * draw, teal, 0.36 * draw * dim, 2)
+          glow(at, 149, white, 1.87 * streak * Math.exp(-age * 4.1), 3, 4)
+        } else if (collapse < 2.1) {
+          // The hot front is viewed almost edge on from the bridge.
+          const r = 18 + 167 * Math.log1p(collapse * 1.8)
+          const light = Math.exp(-1.98 * collapse)
+          const flash = Math.exp(-4.6 * collapse)
+          glow(at, 218, white, 2.91 * streak * flash, 3, 9.5)
+          glow(at, 106, amber, 1.17 * dim * flash)
+          glow(at, r, white, 0.66 * light * dim, 2, r * 0.24)
+          glow(at, r * 1.04, amber, 0.54 * light * dim, 2, r * 0.25)
+          spray(at, collapse, 911, fast ? 66 : 122, 98, amber, 17)
+        }
       }
       if (e.kind === 'defeat') {
         burst({ x: 3, y: -4.3, z: -43 }, age, e.id, 1.93, true)

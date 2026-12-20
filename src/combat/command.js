@@ -1,5 +1,6 @@
 import {
   charging,
+  distance,
   clearance,
   dangerWidth,
   encounter,
@@ -10,6 +11,7 @@ import {
   reload,
   torpedoTime,
 } from './encounter.js'
+import { stations } from './crew.js'
 import { battleSound, quietBattle } from '../sound.js'
 import './command.css'
 
@@ -23,6 +25,7 @@ const actions = {
   KeyQ: 'boost',
   KeyX: 'escape',
   KeyB: 'scope',
+  KeyK: 'crew',
   KeyJ: 'retry',
   KeyC: 'course',
 }
@@ -54,6 +57,9 @@ export function commandDeck(ui, manual, navigate) {
   const marker = el('position'),
     lane = el('fireLane')
   const escapeLabel = buttons.escape.querySelector('span').firstChild
+  const assignments = el('stations')
+  const logs = stations.map((key) => [key, buttons[key], buttons[key].querySelector('small')])
+  const labels = { helm: 'Helm', tactical: 'Tactical', shields: 'Shields' }
   const touch = matchMedia('(pointer: coarse)')
   let match = null,
     aboard = false,
@@ -79,11 +85,12 @@ export function commandDeck(ui, manual, navigate) {
     aboard = on
     sync()
   }
-  function start() {
+  function start(automatic = false) {
     release()
     quietBattle()
     result = ''
-    match = encounter(manual ? (0.3 + count * 0.313) % 1 : Math.random(), battleSound)
+    const initial = automatic === true ? { helm: true, tactical: true, shields: true } : automatic || {}
+    match = encounter(manual ? (0.3 + count * 0.313) % 1 : Math.random(), battleSound, initial)
     count++
     tactical = true
     ui.escape()
@@ -116,11 +123,19 @@ export function commandDeck(ui, manual, navigate) {
       tactical = !tactical
       navigate('focus')
     } else if (result && action === 'retry') {
-      start()
+      start(match.state.crew.assigned)
       navigate('focus')
     } else if (result && action === 'course') {
       stop()
       navigate('course')
+    } else if (!end && (action === 'crew' || stations.includes(action))) {
+      const { assigned } = match.state.crew
+      ui.showControls()
+      if (action === 'crew') {
+        const enable = !stations.some((key) => assigned[key])
+        for (const key of stations) match.delegate(key, enable)
+        if (enable) release()
+      } else match.delegate(action, !assigned[action])
     } else if (!end) {
       if (motion.includes(action)) {
         const opposite = motion[motion.indexOf(action) ^ 1]
@@ -173,7 +188,10 @@ export function commandDeck(ui, manual, navigate) {
   function sync() {
     tray.classList.toggle('engaged', !!match)
     root.hidden = !match
-    if (!match) return
+    if (!match) {
+      el('watchBattle').hidden = true
+      return
+    }
     const s = match.state
     root.classList.toggle('clear', s.phase === 'victory')
     text(
@@ -188,6 +206,29 @@ export function commandDeck(ui, manual, navigate) {
     )
     pad.hidden = !aboard || !!s.end
     buttons.scope.hidden = !aboard
+    buttons.crew.hidden = pad.hidden
+    const { assigned, reports, controls } = s.crew
+    const delegated = stations.filter((k) => assigned[k])
+    const auto = delegated.length > 0
+    const watching = delegated.length === stations.length
+    root.classList.toggle('assisted', auto)
+    root.classList.toggle('watching', watching)
+    el('watchBattle').hidden = !watching || !!s.end
+    assignments.hidden = !auto
+    text(el('commandMode'), auto ? 'Take control' : 'Auto battle')
+    if (buttons.crew.getAttribute('aria-pressed') !== String(auto))
+      buttons.crew.setAttribute('aria-pressed', String(auto))
+    if (auto) {
+      for (const [k, button, report] of logs) {
+        const label = assigned[k] ? reports[k] || 'Standing by' : 'Manual'
+        if (button.getAttribute('aria-pressed') !== String(assigned[k])) {
+          button.setAttribute('aria-pressed', String(assigned[k]))
+          button.setAttribute('aria-label', labels[k] + (assigned[k] ? ' · Take control' : ' · Assign crew'))
+        }
+        button.classList.toggle('override', label === 'Captain override')
+        text(report, label)
+      }
+    }
     text(el('viewMode'), tactical ? 'Chair view' : 'Tactical view')
     outcome.hidden = !aboard || !result
     for (const b of Object.values(buttons)) if (b.disabled === aboard) b.disabled = !aboard
@@ -214,7 +255,7 @@ export function commandDeck(ui, manual, navigate) {
     text(damageSite, active ? locations[damage.site] : 'NCC-1701')
     const incoming = s.incoming[0]
     const prelock = s.nextVolley - s.time
-    const distance = Math.round(-s.target.z)
+    const range = Math.round(distance(s))
     text(
       el('bearingRange'),
       s.phase === 'victory'
@@ -222,7 +263,7 @@ export function commandDeck(ui, manual, navigate) {
         : s.phase === 'cloak'
           ? 'Cloaked'
           : s.lock || s.end
-            ? distance + ' km'
+            ? range + ' km'
             : 'Scanning',
     )
     const canInterrupt = charging(s) && !s.torpedo && prelock > torpedoTime(s) + 0.03
@@ -257,7 +298,40 @@ export function commandDeck(ui, manual, navigate) {
     else if (s.overheat) msg = 'Phasers cooling'
     else if (!s.enemyShield) msg = 'Target exposed · Hold phasers'
     else msg = 'Hold phasers to drain enemy shields'
-    if (!aboard) {
+    if (auto && !s.end && !s.escape) {
+      // Keep the central line quiet until the tactical situation changes.
+      const officer = delegated.find((k) => s.crew.until[k] > s.time)
+      if (officer && !incoming && (!canInterrupt || assigned.tactical))
+        msg = labels[officer] + ' · Captain override'
+      else if (s.phase === 'contact') msg = 'Sensors · Contact ahead'
+      else if (s.phase === 'cloak' && !s.lock) msg = 'Sensors · Lost contact'
+      else if (s.disruption > 0) msg = 'Tactical · Charge disrupted'
+      else if (
+        incoming &&
+        assigned.helm &&
+        assigned.shields &&
+        s.crew.until.helm <= s.time &&
+        s.crew.until.shields <= s.time
+      ) {
+        const eta = incoming.born + incoming.duration - s.time
+        msg =
+          clearance(s, incoming) > 0
+            ? 'Helm · Clear of salvo'
+            : s.guard > eta
+              ? 'Shields · Braced for impact'
+              : incoming.heavy
+                ? 'Heavy plasma inbound'
+                : 'Plasma salvo inbound'
+      } else if (!incoming && assigned.tactical) {
+        if (s.shots.length) msg = 'Tactical · Torpedo away'
+        else if (canInterrupt || (s.heavy && prelock < 1.4)) msg = 'Heavy plasma charging'
+        else if (s.expires > s.time && s.message.startsWith('Shields breached'))
+          msg = 'Tactical · Enemy shields down'
+        else if (s.expires <= s.time)
+          msg = s.pass + ' · ' + (s.closure > 3 ? 'Closing' : s.closure < -3 ? 'Opening' : 'Steady range')
+      }
+    }
+    if (!aboard && (!auto || s.end || s.escape)) {
       msg =
         s.escape || s.phase === 'retreat'
           ? 'Returning to Sol'
@@ -312,10 +386,10 @@ export function commandDeck(ui, manual, navigate) {
     buttons.fire.classList.toggle('firing', s.nextPulse > s.time && !s.overheat)
     buttons.fire.classList.toggle('hot', s.heat > 75 || s.overheat)
     for (const [k, v] of [
-      ['left', -input.x],
-      ['right', input.x],
-      ['ahead', input.forward],
-      ['astern', -input.forward],
+      ['left', -controls.x],
+      ['right', controls.x],
+      ['ahead', controls.forward],
+      ['astern', -controls.forward],
     ]) {
       const limited = (k === 'left' || k === 'right' ? s.x : s.forward) === limits[k]
       buttons[k].classList.toggle('firing', v > 0 && !limited)
@@ -339,8 +413,10 @@ export function commandDeck(ui, manual, navigate) {
       }
     } while (dt > 0)
     const s = match.state
-    if (s.end && !result && (s.phase === 'retreat' || s.time - s.end > 1.88)) {
+    const delay = s.phase === 'victory' ? 3.28 : 1.88
+    if (s.end && !result && (s.phase === 'retreat' || s.time - s.end > delay)) {
       release()
+      ui.showControls()
       if (s.phase === 'retreat') {
         stop()
         navigate('retreat', s)
@@ -391,7 +467,7 @@ export function commandDeck(ui, manual, navigate) {
       return !!match
     },
     get moving() {
-      return !!match && (!match.state.end || match.state.time - match.state.end < 3.5)
+      return !!match && (!match.state.end || match.state.time - match.state.end < 4.65)
     },
     get tactical() {
       return !!match && tactical && aboard

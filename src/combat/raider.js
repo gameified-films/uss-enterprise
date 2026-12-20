@@ -559,7 +559,8 @@ export function raider() {
           v.xy=rot*v.xy;m.xy=rot*m.xy;
           rot=spin(r.y*fracture*3.);
           v.yz=rot*v.yz;m.yz=rot*m.yz;
-          v+=part.xyz*(1.+fracture*.95)+r*fracture*23.;
+          // Large sections tumble past the core while smaller ejecta outrun them.
+          v+=part.xyz*(1.+fracture*.54)+r*fracture*16.;
         }
         vec4 world=modelViewMatrix*vec4(v,1.);
         n=normalMatrix*m;eye=-world.xyz;
@@ -627,8 +628,9 @@ export function raider() {
         vec3 iridescence=mix(vec3(.13,.68,.98),vec3(.24,1.,.65),f);
         vec3 boundary=iridescence*transition*(.26*rim+.66*exp(-19.*abs(cover-reveal)));
         col+=vec3(.48,1.,.65)*pulse*exp(-.14*length(p-vec3(0.,0.,12.)));
-        col+=vec3(1.,.41,.12)*min(fracture*7.,1.)*exp(-fracture*1.4);
-        float opacity=visible*(1.-smoothstep(.98,2.48,fracture));
+        col*=1.-.94*smoothstep(.14,1.36,fracture);
+        col+=vec3(1.,.34,.08)*min(fracture*7.,1.)*exp(-fracture*1.8);
+        float opacity=visible*(1.-smoothstep(.89,2.24,fracture));
         gl_FragColor=vec4(col*opacity+boundary,opacity);
       }`,
   })

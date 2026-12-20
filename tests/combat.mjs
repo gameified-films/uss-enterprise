@@ -198,12 +198,16 @@ try {
     await layouts('course')
     await plot()
     await step(6)
+    const autoPlan = () => (touch ? click('#autoPlan') : key('k'))
+    await autoPlan()
+    assert.equal(await page.getAttribute('#autoPlan', 'aria-pressed'), 'true')
     await click('#abort')
     assert(!(await ui('#briefing')))
     await step(40)
     assert(!(await state()).playing)
     assert.equal((await state()).system, 0)
     await plot()
+    assert.equal(await page.getAttribute('#autoPlan', 'aria-pressed'), 'false')
     if (!touch) await key('e')
     await step(40)
     assert.equal((await state()).system, destination)
@@ -304,7 +308,7 @@ try {
       assert((await state()).tactical)
     }
     console.log(touch ? 'Touch' : 'Desktop', 'captain controls, crossfire, camera and layout passed')
-    await step(22)
+    await step(29)
     const prior = await state()
     assert(prior.scars.length > 0)
     assert(prior.faults.length > 0)
@@ -340,19 +344,28 @@ try {
     await step(2)
     await page.keyboard.down('Space')
     await page.keyboard.down('w')
-    for (let i = 0; i < 600; i++) {
+    let steering = ''
+    for (let i = 0; i < 850; i++) {
       const s = await state()
       if (s.end) break
       if (s.lock && !s.torpedo && !s.enemyShield) await key('t')
-      if (s.incoming?.[0]?.heavy && !s.recharge) await key('q')
+      const bolt = s.incoming[0]
+      if (bolt?.heavy && !s.recharge) await key('q')
+      const direction = bolt && !s.guard ? (bolt.lock < 0 ? 'd' : 'a') : ''
+      if (direction !== steering) {
+        if (steering) await page.keyboard.up(steering)
+        if (direction) await page.keyboard.down(direction)
+        steering = direction
+      }
       await step(0.1)
     }
+    if (steering) await page.keyboard.up(steering)
     await page.keyboard.up('w')
     await page.keyboard.up('Space')
     assert.equal((await state()).phase, 'victory')
-    await step(0.45)
+    await step(1.05)
     await draw('breakup')
-    await step(3)
+    await step(2.7)
     assert(await ui('#outcome'))
     await draw('victory')
     await click(order('course'))
@@ -366,6 +379,10 @@ try {
     await plot()
     await step(40)
     await step(10.8)
+    for (let i = 0; i < 35; i++) {
+      if (await page.locator(order('torpedo')).evaluate((b) => b.classList.contains('counter'))) break
+      await step(0.15)
+    }
     assert(await page.locator(order('torpedo')).evaluate((b) => b.classList.contains('counter')))
     await click(order('torpedo'))
     const launch = (await state()).shots[0]
@@ -374,7 +391,7 @@ try {
     await step(0.08)
     assert.equal((await state()).interrupted, 1)
     await draw('counter', true)
-    await step(10.5)
+    await step(17.6)
     assert((await state()).scars.length)
     await click(order('escape'))
     await step(0.21)
@@ -426,7 +443,7 @@ try {
     await click('#sound')
     await page.keyboard.down('Space')
     await page.keyboard.down('d')
-    await step(0.42)
+    await step(0.56)
     const count = (await state()).hits
     assert(count > 0)
     await key('b')
@@ -444,6 +461,56 @@ try {
     await step(0.72)
     assert((await state()).vx < 1)
     assert.equal((await state()).hits, last)
+
+    // Command stays with the seated captain. Assignments operate while
+    // walking, survive a pause, and are reset when returning to the menu.
+    const assign = () => (touch ? click(order('crew')) : key('k'))
+    await assign()
+    await step(0.4)
+    const all = { helm: true, tactical: true, shields: true }
+    assert.deepEqual((await state()).crew.assigned, all)
+    assert(!(await ui(order('fire'))))
+    assert(await ui(order('escape')))
+    await layouts('crew')
+    await draw('crew', true)
+    await click('#watchBattle')
+    assert(!(await ui('#orders')))
+    await step(0.6)
+    if (touch) await page.touchscreen.tap(180, 390)
+    else await key('h')
+    assert(await ui('#orders'))
+    await click(order('helm'))
+    await step(0.3)
+    assert.deepEqual((await state()).crew.assigned, { ...all, helm: false })
+    assert(await ui(order('fire')))
+    await layouts('manual helm')
+    await click(order('helm'))
+    await key('a')
+    await step(0.4)
+    assert.equal((await state()).crew.reports.helm, 'Captain override')
+    await click('#pauseGame')
+    const paused = await state()
+    await step(3)
+    assert.deepEqual(await state(), paused)
+    await click('#resumeGame')
+    await step(2.7)
+    assert.notEqual((await state()).crew.reports.helm, 'Captain override')
+    await assign()
+    assert(!(await ui('#stations')))
+    assert(!(await state()).crew.assigned.tactical)
+    await assign()
+    await click('#seat')
+    await key('k')
+    await step(8)
+    assert.deepEqual((await state()).crew.assigned, all)
+    assert((await state()).hits > paused.hits)
+    await seat()
+    await click('#watchBattle')
+    await step(108)
+    assert(await ui('#outcome'))
+    assert(!(await ui('#watchBattle')))
+    await click(order('retry'))
+    assert.deepEqual((await state()).crew.assigned, all)
     await click('#pauseGame')
     await click('#mainMenu')
     assert(!(await state()).playing)
@@ -453,7 +520,7 @@ try {
     await page.close()
     console.log(
       touch ? 'Touch' : 'Desktop',
-      'breach, walk, loss, retry, victory, repair, travel, emergency withdrawal and reset passed',
+      'breach, walk, loss, retry, victory, repair, travel, withdrawal, delegation, watch and reset passed',
     )
   }
 } finally {

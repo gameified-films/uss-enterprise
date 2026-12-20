@@ -650,7 +650,7 @@
   }
   #systemsPad button {
     font-size: 12px;
-    padding: 4px 6px;
+    padding: 4px 3px;
     gap: 2px;
   }
   #systemsPad small {
@@ -694,5 +694,187 @@
   #combat [data-order='scope'] {
     padding-inline: 7px;
     font-size: 12px;
+  }
+}
+
+/* K commands the whole crew. Each live station doubles as a handoff. */
+#combat [data-order='crew'] {
+  position: absolute;
+  top: calc(var(--top) + 50px);
+  right: max(26px, env(safe-area-inset-right));
+  background: var(--panel);
+  border-radius: 12px;
+  font-weight: 500;
+  font-size: 13px;
+  min-height: 42px;
+}
+#combat [data-order='crew']:hover {
+  background: #183350;
+}
+#combat.assisted [data-order='crew'] {
+  border-color: #79e3cf85;
+  background: #102f35fa;
+}
+#combat.assisted [data-order='crew'] svg {
+  stroke: #7deac0;
+}
+#stations {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+#stations button {
+  flex-direction: column;
+  padding: 8px 6px;
+  border-radius: 9px;
+  gap: 4px;
+  background: #2132489c;
+}
+#stations button[aria-pressed='true'] {
+  background: linear-gradient(110deg, #113639, #0c2832);
+  border-color: #79e3cf55;
+}
+#stations button:hover {
+  border-color: #b8e5fb;
+}
+#stations span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+#stations span::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: #91aabe;
+  border-radius: 50%;
+}
+#stations [aria-pressed='true'] span::before {
+  background: #78f0c6;
+  box-shadow: 0 0 7px #7efddb8c;
+}
+#stations small {
+  color: #aee2db;
+  font-weight: 400;
+  font-size: 13px;
+}
+#stations button.override small {
+  color: #ffce87;
+}
+#combat.assisted:not(.watching) #stations {
+  position: absolute;
+  bottom: calc(100% + 7px);
+  width: min(488px, 100%);
+  padding: 5px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  pointer-events: auto;
+}
+#combat.watching #orders {
+  width: min(579px, calc(100% - 28px));
+  flex-direction: row;
+  align-items: stretch;
+  gap: 6px;
+  padding: 6px;
+}
+.watching #impulsePad,
+.watching #systemsPad button:not([data-order='escape']) {
+  display: none;
+}
+.watching #systemsPad {
+  display: flex;
+  flex: 0;
+}
+#combat.watching #systemsPad button {
+  min-height: 0;
+  justify-content: center;
+}
+@media (max-width: 1060px) {
+  #combat [data-order='crew'] {
+    right: 14px;
+  }
+  #combat [data-order='crew'] svg {
+    display: none;
+  }
+}
+@media (max-width: 895px) {
+  #combat [data-order='crew'] kbd {
+    display: none;
+  }
+}
+@media (max-width: 710px) and (min-height: 501px) {
+  #combat [data-order='crew'] {
+    top: var(--top);
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  #combat.assisted:not(.watching) #stations {
+    left: 0;
+  }
+}
+@media (max-width: 550px), (max-height: 500px) {
+  #combat [data-order='crew'] {
+    font-size: 12px;
+    padding: 0 6px;
+  }
+  #combat.watching #orders {
+    width: min(468px, calc(100% - 18px));
+    padding: 4px;
+    gap: 3px;
+  }
+  #stations {
+    gap: 3px;
+  }
+  #stations button {
+    padding: 5px 1px;
+    font-size: 12px;
+    min-height: 44px;
+    gap: 3px;
+  }
+  #stations small {
+    font-size: 11px;
+    max-width: 100%;
+    text-wrap: balance;
+    line-height: 1.13;
+  }
+  #combat #stations span {
+    gap: 4px;
+  }
+  #combat.watching #systemsPad button {
+    padding: 4px;
+  }
+}
+@media (max-height: 500px) {
+  #combat [data-order='crew'] {
+    right: 7px;
+    top: calc(var(--top) + 46px);
+  }
+  #combat.assisted:not(.watching) #stations {
+    bottom: calc(100% + 3px);
+    padding: 3px;
+    width: min(360px, 96%);
+  }
+}
+@media (max-width: 359px) and (min-height: 501px) {
+  #combat [data-order='crew'] {
+    left: 51%;
+  }
+  #stations span::before {
+    display: none;
+  }
+  #interface.engaged #dock:has(#watchBattle:not([hidden])) #viewpoints {
+    font-size: 0;
+    gap: 0;
+    padding: 0;
+  }
+  #interface.engaged #dock:has(#watchBattle:not([hidden])) #viewpoints svg:last-child {
+    display: none;
+  }
+  #combat.watching #systemsPad button {
+    font-size: 11px;
   }
 }

@@ -12,20 +12,28 @@ The [dev-beta branch](https://github.com/gameified-films/uss-enterprise/tree/dev
 
 Choose **Enter bridge**. Press **2** to approach the captain’s chair and **E** to sit. From Sol press **[** once to select **Kharon**, then **J** to engage. On touch screens, use **Views → Captain’s chair → Sit down**, then **Kharon → Engage warp**. You can leave the chair at any time. The fight continues while you walk, and only the seated captain can issue orders.
 
+**To watch a battle**, choose **Auto battle** or press **K** after selecting Kharon. You can also do this in transit or in the fight. Helm steers and evades, Tactical fires and tries to interrupt charges, and Shields times the boost. Tap the eye or press **H** for a clear view. Tap the glass or press **H** again to bring the controls back. You can switch views or leave the chair while your crew fights.
+
+**To share command**, tap a station in the crew strip to take over its job. Tap it again to hand it back. Using movement, weapons or boost yourself overrides only the relevant station until 2.5 seconds after your last input. **Take control** or **K** returns all three jobs to you. Only you can order a retreat. A rematch keeps your assignments. Returning to course control clears them.
+
 | Control | During combat |
 | --- | --- |
-| **W / S** | Fly closer to Kharon or back away. The planet grows as you approach and both ships hit harder at close range. |
+| **W / S** | Advance or reverse. Both ships affect range. Close shots arrive sooner and hit harder. The planet shifts gradually with your ship. |
 | **A / D** | Strafe. Move the arrow on the impulse display out of the red band before the salvo lands. On touch screens, use the arrows or drag on the left side of the glass. |
 | **Space** | Hold to fire phasers when the target locks. Release between bursts to avoid overheating. |
 | **T** | Launch a torpedo at exposed hull, or time a hit during a heavy charge to interrupt it. A cloaked target breaks the lock. |
 | **Q** | Boost shields for just over two seconds. The boost takes ten seconds to recharge. |
 | **X** | Start a five-second escape to Sol. Press again during the countdown to cancel. |
+| **K** | Delegate the battle to the crew or resume manual control. |
+| **H** | Hide or show controls. The result appears automatically. |
 | **B** | Switch between the tactical feed and the captain’s view. |
 | **Esc** | Pause or resume the game. |
 
 Watch the heavy warbird’s wing tips for green plasma. The larger torpedo fires from the glowing central tube. Each bolt leaves from a moving emitter but uses the lateral lock from the beginning of its volley. The red phaser banks and the blue torpedo take time to reach the target. The torpedo button says **Interrupt** only while there is time to stop the charge. Leave room for the final shot to land before the cloak closes.
 
-Both views stay on the bridge. Press **B** or tap the view toggle to watch through the forward glass or look over the helm from the chair. Try turning away as a salvo lands. The direct sound dulls and shifts sides while the impact still travels through the deck. Reduced motion limits flashes, sparks and camera movement. Damaged panels still show where you took a hit.
+Most crew battles last about a minute. The warbird changes its approach under cloak, banks into a flanking run or climbs for a high pass. The crew’s reaction time varies, so a win is never guaranteed. The simulation runs locally, with no microphone or AI service.
+
+Both views stay on the bridge. The wide tactical view follows the action during a fully delegated battle. Choose the chair for a steady viewpoint or enable reduced motion to skip the cinematic push. Press **B** or tap the view toggle to watch through the forward glass or look over the helm from the chair. Try turning away as a salvo lands. The direct sound dulls and shifts sides while the impact still travels through the deck. Reduced motion limits flashes, sparks and camera movement. Damaged panels still show where you took a hit.
 
 Combat audio uses measurements of short effects from *Star Trek* (2009) and *Star Trek Into Darkness* (2013). The browser synthesizes new sounds from changes in pitch and energy across 27 frequency bands. It prepares the sound bank during the approach to Kharon. [The measurements](src/combat/contours.json) are included in the build. There are no film clips, voices or music in the combat bank. The entrance music is unchanged.
 

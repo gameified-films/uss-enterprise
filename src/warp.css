@@ -485,3 +485,58 @@
   text-wrap: balance;
   line-height: 1.4;
 }
+
+/* Keep the standing order beside the plotted course through transit. */
+#course:has(#autoPlan:not([hidden])) :is(#orbit, #heading) {
+  display: none;
+}
+#autoPlan {
+  margin-left: auto;
+  padding: 0 10px;
+  min-height: 36px;
+  white-space: nowrap;
+  color: #ddf5ff;
+  border: 1px solid #92dfff66;
+  border-radius: 9px;
+  background: #163751;
+  font-size: 13px;
+  gap: 4px;
+}
+#autoPlan::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: 1px solid #8adaff;
+  border-radius: 50%;
+  margin-right: 3px;
+}
+#autoPlan[aria-pressed='true']::before {
+  background: #73efc7;
+  box-shadow: 0 0 7px #66e7bd80;
+  border-color: #9ffadd;
+}
+#autoPlan[aria-pressed='true'] {
+  background: #12443e;
+  border-color: #76e9c4ac;
+}
+#autoPlan:hover {
+  filter: brightness(1.26);
+}
+@media (max-width: 490px), (max-height: 500px) {
+  #autoPlan {
+    min-height: 40px;
+    padding-inline: 7px;
+  }
+  #course:has(#autoPlan:not([hidden])) :is(#plotKeys, header svg) {
+    display: none;
+  }
+}
+@media (max-width: 420px) {
+  #interface.travelling #course:has(#autoPlan:not([hidden])) {
+    padding-right: 9px;
+  }
+  #interface.travelling #course:has(#autoPlan:not([hidden])) #abort {
+    position: static;
+    transform: none;
+  }
+}

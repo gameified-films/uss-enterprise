@@ -203,9 +203,10 @@ export const voyage = /* glsl */ `
     vec2 orbit=vec2(.009*sin(t*.036),.007*cos(t*.023))-.32*vec2(impulseOffset.x,-.6*impulseOffset.y);
     bg=luna((a-orbit-vec2(.343,.084))/.047,normalize(vec3(-.98,.22,-.51)),bg);
     bg=luna((a+orbit-vec2(.409,.052))/.011,normalize(vec3(-.98,.22,-.51)),bg);
-    // Close on the daybreak horizon along a chord, keeping the limb in view.
-    vec2 center=vec2(-.34,-.172)+impulseOffset.y*vec2(.16,.061)-vec2(impulseOffset.x,0.);
-    vec2 p=(a-center)*(1.-impulseOffset.y)/.288;
+    // Match the motion of the limb to the motion of the surface. Project
+    // the center and radius together, with gentle orbital parallax.
+    vec2 center=vec2(-.34,-.172)-vec2(impulseOffset.x,0.);
+    vec2 p=(a*(1.-impulseOffset.y)-center)/.288;
     float r=length(p);
     vec3 daylight=normalize(vec3(-.17,1.,-.43));
     float dawn=smoothstep(-.27,1.,dot(p,daylight.xy));

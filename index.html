@@ -135,6 +135,9 @@
             <span id="plotKeys"><kbd>[</kbd><kbd>]</kbd></span>
             <span id="heading" aria-hidden="true"></span>
             <span id="orbit">In orbit · <b id="location"></b></span>
+            <button type="button" id="autoPlan" aria-keyshortcuts="K" aria-pressed="false" hidden>
+              <span>Auto battle</span><kbd>K</kbd>
+            </button>
           </header>
           <div id="setCourse">
             <div id="destinations" role="group" aria-label="Destination systems"></div>
@@ -170,7 +173,16 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5h5m6 0h5v4M4 15v4h5m6 0h5v-4M8 12h8m-4-4v8"/></svg>
             <span id="viewMode">Chair view</span> <kbd>B</kbd>
           </button>
+          <button type="button" data-order="crew" aria-keyshortcuts="K" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5M6 6a8.5 8.5 0 1 1 0 12M4 8l2-2-2-2"/></svg>
+            <span id="commandMode">Auto battle</span><kbd>K</kbd>
+          </button>
           <div id="orders">
+            <div id="stations" role="group" aria-label="Toggle crew control by station" hidden>
+              <button type="button" data-order="helm" aria-pressed="false"><span>Helm</span><small></small></button>
+              <button type="button" data-order="tactical" aria-pressed="false"><span>Tactical</span><small></small></button>
+              <button type="button" data-order="shields" aria-pressed="false"><span>Shields</span><small></small></button>
+            </div>
             <div id="impulsePad" role="group" aria-label="Impulse thrusters">
               <button type="button" data-order="ahead" aria-label="Forward impulse" aria-keyshortcuts="W">↑<kbd>W</kbd></button>
               <button type="button" data-order="left" aria-label="Strafe left" aria-keyshortcuts="A">←<kbd>A</kbd></button>
@@ -225,7 +237,9 @@
               Slide your left thumb to walk. Drag on the right to look. Tap Sit down at a station. Tap
               Stand up anytime, even in flight. Only the captain’s chair can plot, engage or cancel a course.
               Return to the chair before deceleration to cancel.
-              At Kharon, steer with impulse or your left thumb. Hold Phasers to drain shields.
+              Choose Auto battle at Kharon to let the crew fight. Tap a station to take it over or
+              Take control to command all three. Tap the eye to hide controls, then tap the glass to restore them.
+              Steer with impulse or your left thumb. Hold Phasers to drain shields.
               Use torpedoes on the exposed hull. Strafe or boost against incoming plasma.
             </div>
             <dl>
@@ -264,6 +278,10 @@
               <div>
                 <dt>Engage / cancel from captain’s chair</dt>
                 <dd><kbd>J</kbd><span>/</span><kbd>X</kbd></dd>
+              </div>
+              <div>
+                <dt>Auto battle / take control</dt>
+                <dd><kbd>K</kbd></dd>
               </div>
               <div>
                 <dt>Kharon · impulse</dt>
@@ -391,6 +409,9 @@
                 <rect x="2" y="4" width="20" height="16" rx="3" />
                 <path d="M10 9v6l5-3z" fill="currentColor" />
               </svg>
+            </button>
+            <button id="watchBattle" aria-label="Watch without controls" data-tip="Hide controls · H" aria-keyshortcuts="H" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
             </button>
             <button id="sound" aria-label="Enable bridge ambience" aria-pressed="false"></button>
             <button id="controls" aria-label="Controls" aria-expanded="false" aria-controls="help"></button>

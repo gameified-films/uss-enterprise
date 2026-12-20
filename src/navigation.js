@@ -204,8 +204,7 @@ export function navigation(camera, canvas, room, ui, warp) {
   }
   function tracking() {
     if (!warp.battle.tactical || camera.aspect >= 1.12) return 0
-    const target = warp.battle.state.target
-    const bearing = Math.atan2(target.x, -target.z)
+    const bearing = warp.battle.state.framing.bearing
     return -bearing * (1 - ease(0.48, 1.12, camera.aspect)) * pushIn
   }
   let trackingYaw = 0
@@ -593,6 +592,7 @@ export function navigation(camera, canvas, room, ui, warp) {
     }
     if (waitingForGesture && !warp.active && e.type === 'pointerup' && !drag.touch) requestLook()
     if (e.type === 'pointerup' && drag.dist < 5) {
+      if (warp.battle.active) ui.showControls()
       if (canOpen()) {
         sightline(drag.x, drag.y)
         const t = (threshold - camera.position.z) / ray.ray.direction.z

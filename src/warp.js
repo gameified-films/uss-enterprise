@@ -28,7 +28,9 @@ export function createWarp(ui, reduced, manual) {
     running = false,
     evacuation = null,
     elapsed = 0,
-    cancelled = null
+    cancelled = null,
+    automatic = false
+  const plan = el('autoPlan')
   let previousPhase = '',
     dirty = false,
     pointerBack = false
@@ -95,6 +97,11 @@ export function createWarp(ui, reduced, manual) {
     el('transit').hidden = !running
     el('location').textContent = systems[current].name
     panel.classList.toggle('danger', !!systems[target]?.hostile)
+    if (!systems[target]?.hostile || cancelled !== null) automatic = false
+    plan.hidden = !systems[target]?.hostile || cancelled !== null
+    plan.setAttribute('aria-pressed', String(automatic))
+    plan.querySelector('span').textContent = automatic ? 'Crew ready' : 'Auto battle'
+    if (running && !plan.hidden) briefing()
     el('briefing').hidden = !running || cancelled !== null || !systems[target]?.hostile
     for (const [i, b] of options.entries()) {
       b.hidden = i === current
@@ -111,6 +118,20 @@ export function createWarp(ui, reduced, manual) {
             : 'Course to ' + systems[target].name,
       )
   }
+  function briefing() {
+    el('briefing').textContent = automatic
+      ? 'Crew has the conn. You can stand up and watch from any station.'
+      : frame.arrival
+        ? 'Boost against plasma or choose Auto battle.'
+        : 'Phasers for shields, torpedoes for hull. Choose Auto battle to delegate.'
+  }
+  function togglePlan() {
+    if (!isOpen() || plan.hidden || battle.active || !el('views').hidden || !el('help').hidden) return
+    automatic = !automatic
+    update()
+    view.focus({ preventScroll: true })
+  }
+  plan.onclick = togglePlan
   function select(i) {
     if (!isOpen() || battle.active || running || !systems[i] || i === current) return
     if (i === target) return cancel()
@@ -179,6 +200,8 @@ export function createWarp(ui, reduced, manual) {
     if (!running || cancelled !== null || elapsed >= drop + extra) return
     cancelled = elapsed
     el('briefing').hidden = true
+    plan.hidden = true
+    automatic = false
     releaseSound()
     sample()
     view.focus({ preventScroll: true })
@@ -201,7 +224,7 @@ export function createWarp(ui, reduced, manual) {
     endFlightSound()
     if (!aborted && systems[current].hostile) {
       arrivalAge = Infinity
-      battle.start()
+      battle.start(automatic)
       if (aboard) nav.combatView(true)
     }
     dirty = true
@@ -228,11 +251,7 @@ export function createWarp(ui, reduced, manual) {
     if (frame.phase !== previousPhase) {
       previousPhase = frame.phase
       announce(frame.phase)
-      if (systems[target]?.hostile && cancelled === null) {
-        el('briefing').textContent = frame.arrival
-          ? 'Stay in command to fight. Boost shields against plasma.'
-          : 'Hostile orbit. Use phasers on shields, then torpedoes on the hull.'
-      }
+      if (systems[target]?.hostile && cancelled === null) briefing()
       updateCancel()
     }
     const p =
@@ -299,6 +318,10 @@ export function createWarp(ui, reduced, manual) {
     if (!isOpen()) return false
     if (battle.active) return battle.shortcut(e)
     const k = e.code
+    if (k === 'KeyK' && !plan.hidden) {
+      if (!e.repeat) togglePlan()
+      return true
+    }
     const focus = panel.contains(e.target)
     const next = k === 'BracketRight' || (focus && k === 'ArrowRight')
     const prev = k === 'BracketLeft' || (focus && k === 'ArrowLeft')

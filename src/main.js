@@ -157,6 +157,13 @@ function start() {
       : camera
     const restZoom = camera.zoom
     const moving = !reduced
+    // Apply the shot optically, leaving the chair, portrait tracking,
+    // free look, zoom setting and the player's position untouched.
+    const shot = battle?.framing
+    const frame =
+      moving && warp.battle.tactical && camera.aspect >= 1.12
+        ? shot.weight * T.MathUtils.smoothstep(camera.fov, 28, 43)
+        : 0
     if (moving) {
       drift(t, sky, observer, seed, warp.roll)
       restEye.copy(camera.position)
@@ -178,6 +185,10 @@ function start() {
         camera.rotateZ(roll * driftWeight * 0.36 + recoil.z + shake * 0.004 * Math.sin(time * 29))
         camera.rotateX((-0.018 * speed * driftWeight) / 20 + recoil.x + shake * 0.005 * Math.cos(time * 43))
         camera.rotateY(recoil.y + shake * 0.003 * Math.sin(time * 52))
+        if (frame) {
+          camera.rotateY(frame * shot.yaw)
+          camera.rotateX(frame * shot.pitch)
+        }
         if (!reuse) {
           camera.position.x += recoil.y * 1.63
           camera.position.z += recoil.x * 1.77
@@ -186,7 +197,8 @@ function start() {
       }
       camera.updateMatrixWorld()
     } else sky.set(0, 0, 0)
-    const zoom = 1 + 0.093 * (warp.frame.zoom || 0) - (reuse ? 0.035 * load : 0)
+    const zoom =
+      1 + (frame ? frame * shot.push : 0) + 0.093 * (warp.frame.zoom || 0) - (reuse ? 0.035 * load : 0)
     if (camera.zoom !== zoom) {
       camera.zoom = zoom
       camera.updateProjectionMatrix()

@@ -1,5 +1,6 @@
 import { ease } from '../course.js'
 import { glassZ } from '../layout.js'
+import { bridgeCrew } from './crew.js'
 
 // Simulation coordinates are the bridge's coordinates. Forward is -Z.
 // Step independently of the renderer so a skipped frame cannot lose a hit.
@@ -9,14 +10,14 @@ export const reload = 5.8
 export const recharge = 10
 export const brace = 2.15
 export const jump = 5
-export const chargeTime = 1.95
+export const chargeTime = 2.75
 export const maxScars = 10
 export const maxFaults = 8
 export const limits = { left: -56, right: 56, ahead: 62, astern: -45 }
 export const warbirdScale = { x: 1.7, y: 1.86, z: 1.64 }
 export const dangerWidth = (shot) => (shot.heavy ? 15 : 12)
-export const distance = (s) => -s.target.z
-export const torpedoTime = (s) => distance(s) / 230
+export const distance = ({ target: p }) => Math.hypot(p.x, p.y, p.z)
+export const torpedoTime = (s) => distance(s) / 288
 export const charging = (s) => !s.end && s.lock && s.heavy && s.nextVolley - s.time <= chargeTime
 
 export function deck(x, z) {
@@ -52,7 +53,7 @@ const wing = (side, tip) => (tip ? { x: side * 21.8, y: -1.7, z: 9.6 } : { x: si
 
 // A salvo leaves its last known intercept when the green flash appears.
 // Lateral movement after that flash can slip the entire salvo.
-export function encounter(seed = 0, sound = () => {}) {
+export function encounter(seed = 0, sound = () => {}, assignments = {}) {
   const s = {
     time: 0,
     phase: 'contact',
@@ -76,7 +77,11 @@ export function encounter(seed = 0, sound = () => {}) {
     enemyShield: 100,
     enemyHull: 100,
     visibility: 0,
-    target: { x: 0, y: 0, z: -174, yaw: 0, bank: 0, pitch: 0 },
+    target: { x: 0, y: 0, z: -430, yaw: 0, bank: 0, pitch: 0 },
+    closure: 0,
+    pass: 'Approach',
+    parallax: { x: 0, y: 0 },
+    framing: { weight: 0, yaw: 0, pitch: 0, push: 0, bearing: 0 },
     lock: false,
     nextVolley: 5.3,
     volley: 0,
@@ -107,7 +112,7 @@ export function encounter(seed = 0, sound = () => {}) {
     dodge = 0,
     heave = 0
   const pending = []
-  let nextVeil = 13,
+  let nextVeil = 16 + 2.2 * seed,
     veil = -100,
     counter = 0
   let enrage = false,
@@ -121,6 +126,17 @@ export function encounter(seed = 0, sound = () => {}) {
   }
   const shift = seed * Math.PI * 2
   const mirror = seed < 0.5 ? 1 : -1
+  const crew = bridgeCrew(s, seed, assignments, order, charging, torpedoTime)
+  // Pick a new run while the ship is hidden. Keep its motion continuous
+  // through the shroud, including the range seen by torpedoes in flight.
+  const runs = [
+    { name: 'Attack run', range: 249, sweep: 0.182, lift: 0.018, bank: 0.21 },
+    { name: 'Flanking pass', range: 305, sweep: 0.334, lift: -0.014, bank: 0.39 },
+    { name: 'High pass', range: 284, sweep: 0.246, lift: 0.049, bank: 0.28 },
+  ]
+  let run = Math.floor(seed * runs.length) % runs.length
+  let previous = runs[run]
+  let lastRange = 0
   const playing = () => !s.end
   const tell = (msg, sec = 1.2) => {
     s.message = msg
@@ -140,8 +156,11 @@ export function encounter(seed = 0, sound = () => {}) {
     s.shake = result === 'retreat' ? 0 : 1
     emit(result, { ...s.target })
     if (result === 'victory') {
-      for (const [i, x] of [-10, 17, -21, 6].entries())
-        follow({ x, y: i % 2 ? 1 : 3, z: 5 }, 0.16 + i * 0.195, 2.3 + i * 0.29, true)
+      // Walk the detonation out along both wings before the core gives way.
+      for (const [i, x] of [-10, 13, -21, 22, 0, -13, 17].entries()) {
+        const scale = i === 4 ? 7.4 : 2.5 + (i % 3) * 0.65
+        follow({ x, y: i % 2 ? 1 : 3, z: 5 }, 0.1 + i * 0.19, scale, true)
+      }
     } else if (result === 'defeat') {
       for (const [i, x] of [-15, 12, -3].entries()) {
         const z = -58 + i * 9
@@ -172,6 +191,10 @@ export function encounter(seed = 0, sound = () => {}) {
     if (s.x <= limits.left || s.x >= limits.right) s.vx = 0
     if (s.forward <= limits.astern || s.forward >= limits.ahead) s.speed = 0
     s.roll += ((0.065 * s.vx) / 22 - s.roll) * damp
+    // Planetary parallax follows our displacement at orbital scale. Keep
+    // it independent of target lock, enemy maneuvers and camera motion.
+    s.parallax.x += (s.x / 3000 - s.parallax.x) * dt * 1.38
+    s.parallax.y += (s.forward / 1380 - s.parallax.y) * dt * 1.06
     // Fire a short engine surge on acceleration and reversal, never while
     // pushing against an orbital limit or drifting with the controls up.
     const active = (dx * s.vx > 0 ? Math.sign(dx) : 0) + (dz * s.speed > 0 ? 3 * Math.sign(dz) : 0)
@@ -185,53 +208,65 @@ export function encounter(seed = 0, sound = () => {}) {
     const t = s.time
     // Slow, closing scissors passes. The warbird commits its nose during
     // the charge, then banks away from the last volley or torpedo.
-    const close = ease(0, 4.4, t)
+    const close = ease(0, 8.8, t)
     const harm = 1 - s.enemyHull * 0.01
-    const run = 0.32 * t + 0.36 * shift
-    const cross = 0.253 * t + shift + 1.29 * Math.max(0, counter - 1 + ease(0, 2.12, t - veil))
+    const approach = runs[run]
+    const turn = ease(0, 5.8, t - veil)
+    const mix = (key) => previous[key] + (approach[key] - previous[key]) * turn
+    const cycle = (0.225 + seed * 0.051) * t + 0.64 * shift
+    const cross = 0.206 * t + shift + 1.22 * Math.max(0, counter - 1 + ease(0, 3.75, t - veil))
     const setup = 1 - ease(0.48, 2.55, s.nextVolley - t)
     const evade = s.shots.length || s.disruption > 0 ? 1 : 0
     dodge += (evade - dodge) * dt * 2.7
     steer += (mirror * (s.volley % 2 ? -1 : 1) * (0.055 * evade + 0.034 * setup) - steer) * dt * 1.52
     list += (harm * (0.22 + 0.11 * Math.cos(t * 1.12)) - list) * dt * 1.31
-    heave += (setup * (s.heavy ? -12 : -7) + 18 * evade + 15 * harm - heave) * dt * 1.18
+    heave += (setup * (s.heavy ? -17 : -9) + 24 * evade - 19 * harm - heave) * dt * 0.84
     const angle =
-      mirror * (0.148 * Math.sin(cross) + 0.039 * Math.sin(0.65 * t) - 0.215 * (1 - close)) + steer
-    const range = Math.max(122, 176 + 38 * Math.cos(run) + heave + 61 * (1 - close) - s.forward)
+      mirror * (mix('sweep') * Math.sin(cross) + 0.038 * Math.sin(0.51 * t) - 0.23 * (1 - close)) + steer
+    const course = mix('range') + 48 * Math.cos(cycle) + 17 * Math.sin(0.13 * t + shift)
+    const separation = 432 + close * (course - 432) + heave - s.forward
+    // Ease out of a close approach without sticking at a hard minimum.
+    const range = 182 + 25 * Math.log1p(Math.exp((separation - 182) / 25))
     const target = s.target
     target.z = -range
-    // Leave clearance for the outboard engines at point-blank range.
-    const arc = 0.14 + 0.15 * ease(122, 200, range)
-    target.x = arc * Math.tanh((angle - 0.139 * Math.tanh(s.x * 0.032)) / arc) * range
+    const arc = 0.254 + 0.139 * ease(180, 320, range)
+    target.x = arc * Math.tanh((angle - s.x / range) / arc) * range
     target.y =
-      1.6 +
-      (0.055 + 0.029 * Math.sin(0.46 * t + 0.5 * shift) + 0.019 * dodge * ease(0, 12, heave) - 0.038 * list) *
-        range
+      1.6 + (0.039 + mix('lift') + 0.034 * Math.sin(0.36 * t + shift) + 0.02 * dodge - 0.038 * list) * range
+    const now = distance(s)
+    if (lastRange) s.closure += ((lastRange - now) / dt - s.closure) * dt * 1.74
+    lastRange = now
+    s.pass = t < 5 ? 'Approach' : approach.name
     const bearing = -Math.atan2(target.x, range)
-    const bank = (0.205 * Math.cos(cross) + 0.086 * Math.sin(0.59 * t)) * (1 - 0.68 * harm)
+    const bank = (mix('bank') * Math.cos(cross) + 0.086 * Math.sin(0.59 * t)) * (1 - 0.68 * harm)
     // Limited slew through the attack cone, including at a cloak boundary.
-    const face = bearing + mirror * (1 - setup * 0.79) * (0.57 * Math.cos(cross) + 0.19 * Math.cos(0.52 * t))
+    const face = bearing + mirror * (1 - setup * 0.79) * (0.86 * Math.cos(cross) + 0.24 * Math.cos(0.47 * t))
     target.yaw += clamp((face - target.yaw) * dt * 1.44, -dt * 0.44, dt * 0.44)
     target.pitch = 0.095 + 0.108 * Math.sin(0.47 * t) + 0.068 * list * Math.sin(2.1 * t)
     target.bank += (mirror * (bank + list) + steer * 1.25 - target.bank) * dt * 1.28
     if (!enrage && s.enemyHull <= 47) {
       enrage = true
-      nextVeil = Math.min(nextVeil, t + 0.8)
+      // A hit can land during the fade. Restarting an unfinished pass
+      // would instantly reveal the ship at the next run's range.
+      if (turn === 1) nextVeil = Math.min(nextVeil, t + 0.8)
       s.heavy = true
       tell('Warbird diverting power', 1.7)
       emit('alert')
     }
     if (t >= nextVeil && !s.incoming.length) {
       veil = t
-      nextVeil = t + 13.9 + 2.2 * random()
-      s.nextVolley = Math.max(s.nextVolley, t + 3.8)
+      previous = runs[run]
+      run = (run + 1 + Math.floor(2 * random())) % runs.length
+      nextVeil = t + 14.8 + 5.1 * random()
+      s.nextVolley = Math.max(s.nextVolley, t + 5.1)
       counter++
       emit('cloak')
       tell('Cloaking field detected')
     }
     const age = t - veil
-    s.visibility = ease(0.4, 2.35, t) * (1 - ease(0, 0.65, age) + ease(1.76, 2.58, age))
-    if (s.visibility < 0.44 && age < 3) s.enemyShield = Math.min(100, s.enemyShield + dt * (enrage ? 24 : 14))
+    s.visibility = ease(0.4, 2.35, t) * (1 - ease(0, 0.89, age) + ease(2.48, 3.64, age))
+    if (s.visibility < 0.44 && age < 3.6)
+      s.enemyShield = Math.min(100, s.enemyShield + dt * (enrage ? 10 : 8))
     const lock = s.visibility > 0.66
     if (lock && !s.lock) emit('lock')
     s.lock = lock
@@ -240,13 +275,13 @@ export function encounter(seed = 0, sound = () => {}) {
       emit('charging', { ...s.target })
     }
     if (t < 2.35) s.phase = 'contact'
-    else if (age < 2.58) s.phase = 'cloak'
+    else if (age < 3.64) s.phase = 'cloak'
     else s.phase = s.enemyHull <= 46 ? 'frenzy' : 'attack'
   }
   function strike(type, local) {
     const point = socket(s.target, local)
     const torp = type === 'torpedo'
-    const ratio = clamp((215 + s.target.z) / 105, 0, 1)
+    const ratio = 1 - ease(180, 397, distance(s))
     const shielded = s.enemyShield > 0
     // Timing a torpedo to land inside the heavy charge discharges the
     // warbird's field. Even a shielded ship loses its pending salvo.
@@ -254,10 +289,10 @@ export function encounter(seed = 0, sound = () => {}) {
     const power = torp
       ? shielded
         ? interrupt
-          ? 35
-          : 9
-        : 19
-      : (shielded ? 7.45 : 1.52) * (0.66 + 0.61 * ratio)
+          ? 24
+          : 6
+        : 10.9
+      : (shielded ? 5.2 : 1.06) * (0.66 + 0.49 * ratio)
     if (shielded) {
       s.enemyShield = Math.max(0, s.enemyShield - power)
       if (!s.enemyShield) tell('Shields breached · Fire torpedo', 2)
@@ -293,7 +328,7 @@ export function encounter(seed = 0, sound = () => {}) {
     const x = side * radius
     const origin = { x, y: deck(x, z) + 0.58, z }
     const local = bank === 1 ? core : wing(side, bank === 2)
-    const duration = clamp((distance(s) + z) / 508, 0.132, 0.355)
+    const duration = clamp((distance(s) + z) / 840, 0.15, 0.49)
     s.nextPulse = s.time + cadence[barrel++ % cadence.length]
     s.heat = Math.min(100, s.heat + 11.4)
     s.pulses.push({ origin, local, born: s.time, duration, side })
@@ -323,7 +358,7 @@ export function encounter(seed = 0, sound = () => {}) {
     if (action === 'boost' && s.recharge <= 0) {
       s.guard = brace
       s.recharge = recharge
-      s.shield = Math.min(100, s.shield + 14)
+      s.shield = Math.min(100, s.shield + 8)
       emit('boost')
     }
     if (action === 'escape') {
@@ -370,11 +405,11 @@ export function encounter(seed = 0, sound = () => {}) {
     const heavy = s.heavy
     // The warbird on its second pass starts leading an already moving ship.
     // A fresh course change after the launch still defeats the lock.
-    const lead = s.phase === 'frenzy' ? 0.88 : 0.38
+    const lead = (s.phase === 'frenzy' ? 0.92 : 0.34) + 0.37 * random()
     const lock = s.x + s.vx * lead
     const count = heavy ? 1 : s.phase === 'frenzy' || s.volley % 3 === 2 ? 3 : 2
-    const duration = (heavy ? 1.62 : 1.27) + 0.0026 * (distance(s) - 160)
-    const power = 1 + 0.39 * (1 - ease(112, 148, distance(s)))
+    const duration = (heavy ? 1.68 : 1.29) + 0.002 * (distance(s) - 215)
+    const power = 1 + 0.28 * (1 - ease(175, 258, distance(s)))
     for (let i = 0; i < count; i++) {
       const side = mirror * ((s.volley + i) % 2 ? 1 : -1)
       const local = heavy ? plasmaTube : wing(side, true)
@@ -391,8 +426,9 @@ export function encounter(seed = 0, sound = () => {}) {
         power,
       })
     }
-    s.nextVolley = s.time + (s.phase === 'frenzy' ? 2.32 : 3.35) + 0.55 * random()
-    s.heavy = s.phase === 'frenzy' ? !heavy : (s.volley + 1) % 3 === 0
+    s.nextVolley = s.time + (s.phase === 'frenzy' ? 3.16 : 3.88) + 1.15 * random()
+    s.heavy =
+      !heavy && (s.phase === 'frenzy' || (s.volley + 1) % 3 === 0 || (s.volley > 3 && random() < 0.19))
   }
   // An unbraced heavy discharge can trip a relay through the shields.
   // Only a penetrating strike also takes hull health. Keep the damage
@@ -427,9 +463,9 @@ export function encounter(seed = 0, sound = () => {}) {
       const contact = impactPoint(s, shot)
       if (guarded) {
         s.blocked++
-        s.shield = Math.min(100, s.shield + 4)
+        s.shield = Math.min(100, s.shield + 2)
       } else {
-        s.shield = Math.max(0, s.shield - Math.round((heavy ? 42 : 16) * shot.power))
+        s.shield = Math.max(0, s.shield - Math.round((heavy ? 42 : 15) * shot.power))
         s.lastHit = s.time
       }
       if (!s.shield) tell('Shields down · Hull exposed', 1.6)
@@ -437,7 +473,7 @@ export function encounter(seed = 0, sound = () => {}) {
       emit('shield', contact, { heavy, guarded, shot })
       if (heavy && !guarded) overload(shot, contact, true)
     } else {
-      s.hull = Math.max(0, s.hull - Math.round((heavy ? 36 : 15) * shot.power))
+      s.hull = Math.max(0, s.hull - Math.round((heavy ? 31 : 13) * shot.power))
       s.lastHit = s.time
       s.shake = heavy ? 1.35 : 0.96
       const p = impactPoint(s, shot)
@@ -457,10 +493,30 @@ export function encounter(seed = 0, sound = () => {}) {
       if (!s.hull) end('defeat')
     }
   }
+  // A slow optical push on the tactical glass during crew-run passes.
+  // Hold the last bearing under cloak, then pick up the returning contact.
+  function compose() {
+    const { framing: shot, target, crew } = s
+    const { helm, tactical, shields } = crew.assigned
+    const watch = helm && tactical && shields && s.phase !== 'retreat'
+    shot.weight += ((watch ? 1 : 0) - shot.weight) * dt * 1.36
+    const approach = 0.5 - 0.5 * Math.cos(s.time * 0.46)
+    const close = ease(205, 380, distance(s))
+    const push = s.end ? 0 : 0.065 + (0.115 + 0.19 * close) * approach
+    shot.push += (push - shot.push) * dt * 1.05
+    if (s.visibility < 0.3 && s.time > 2.35) return
+    const bearing = Math.atan2(target.x, -target.z)
+    shot.bearing += (bearing - shot.bearing) * Math.min(1, dt * 6)
+    const pan = 0.28 + 0.42 * approach
+    shot.yaw += (-bearing * pan - shot.yaw) * dt * 1.45
+    shot.pitch += (0.049 + 0.53 * Math.atan2(target.y - 1.82, -target.z) - shot.pitch) * dt * 1.35
+  }
   function step(input) {
     s.time = ++ticks * dt
     s.shake *= Math.exp(-5.9 * dt)
+    if (playing()) input = crew.resolve(input)
     maneuver(input)
+    compose()
     while (s.events.length && s.time - s.events[0].born > 6) s.events.shift()
     cookOff()
     if (!playing()) return
@@ -477,7 +533,7 @@ export function encounter(seed = 0, sound = () => {}) {
       s.overheat = false
       emit('ready')
     }
-    if (s.time - s.lastHit > 4.5) s.shield = Math.min(100, s.shield + dt * 4)
+    if (s.time - s.lastHit > 6.5) s.shield = Math.min(100, s.shield + dt * 1.25)
     if (input.fire) pulse()
     if (!playing()) return
     for (let i = 0; i < s.pulses.length && playing(); ) {
@@ -507,7 +563,8 @@ export function encounter(seed = 0, sound = () => {}) {
   }
   return {
     state: s,
-    order,
+    order: crew.captain,
+    delegate: crew.delegate,
     advance(seconds, input = {}) {
       clock += Math.max(seconds, 0)
       while (ticks + 1 <= clock * 60 + 0.000001) step(input)

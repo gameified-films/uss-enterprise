@@ -40,7 +40,7 @@ export function updatePanels(timeSeconds, battle, reduced = false) {
       s.hull * 0.01,
       s.lock ? s.visibility : 0,
     )
-    contact.value.set(s.target.x / 160, Math.min(1, -s.target.z / 230))
+    contact.value.set(s.target.x / 335, Math.min(1, -s.target.z / 490))
   } else readiness.value.setScalar(0)
 }
 

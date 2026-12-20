@@ -77,7 +77,7 @@ export function drawEncounter(renderer, camera, s, quick, reduced, flare, hud, s
   if (!s) return
   const t = s.time
   const coast = s.phase === 'retreat' ? Math.exp(1.4 * (s.end - t)) : 1
-  u.impulseOffset.value.set(s.x * 0.00205 * coast, s.forward * 0.0059 * coast)
+  u.impulseOffset.value.set(s.parallax.x * coast, s.parallax.y * coast)
   const alert =
     s.phase === 'victory'
       ? Math.max(0, 1 - (t - s.end) * 0.8)

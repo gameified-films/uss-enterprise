@@ -74,9 +74,13 @@ export function controls(effects) {
     dock.classList.toggle('off', hidden)
     if (hidden) el('view').focus({ preventScroll: true })
   }
+  el('watchBattle').onclick = toggleUI
+  function showControls() {
+    if (hidden) toggleUI()
+  }
   function escape() {
     dismiss()
-    if (hidden) toggleUI()
+    showControls()
   }
   for (const b of document.querySelectorAll('[data-action="dismiss"]')) {
     b.innerHTML = glyph('close')
@@ -266,6 +270,7 @@ export function controls(effects) {
       return !explicitMute
     },
     stick,
+    showControls,
     notice,
     escape,
     dismiss,
