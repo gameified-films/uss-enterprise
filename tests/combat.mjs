@@ -94,6 +94,19 @@ try {
           throw Error('Camera leaked')
         if (renderer.getRenderTarget() || !renderer.autoClear || camera.layers.mask !== 1)
           throw Error('Render state leaked')
+        for (const name of ['Bridge discharge', 'Bridge wreckage']) {
+          const mesh = tour.scene.getObjectByName(name)
+          if (!s?.faults.length) {
+            if (mesh?.visible) throw Error('Bridge damage persisted after repair')
+          } else {
+            if (!mesh?.visible || !mesh.layers.isEnabled(1) || mesh.layers.isEnabled(2))
+              throw Error('Incorrect damage layer for ' + name)
+            const a = mesh.instanceMatrix ?? mesh.geometry.attributes.startSize
+            const count = mesh.count ?? mesh.geometry.instanceCount
+            if (!count || count > a.count || !a.array.subarray(0, count * a.itemSize).every(Number.isFinite))
+              throw Error('Invalid instancing data for ' + name)
+          }
+        }
         const u = room.room.getObjectByName('Forward observation glass').material.uniforms
         if (s) {
           if (u.wounds.value !== s.scars.length) throw Error('Missing scar')
@@ -206,6 +219,8 @@ try {
     }
     assert((await state()).tactical)
     await layouts('combat')
+    const grid = await page.locator('#maneuver').boundingBox()
+    assert(grid.width >= 56 && grid.height >= 40)
     await step(2.6)
     await draw('lock')
     assert.equal(await page.locator('[data-order="orbit"]').count(), 0)
@@ -292,7 +307,14 @@ try {
     await step(22)
     const prior = await state()
     assert(prior.scars.length > 0)
+    assert(prior.faults.length > 0)
     await draw('breached')
+    if (!touch) {
+      await key('Escape')
+      await step(2)
+      assert.deepEqual(await state(), prior)
+      await key('Escape')
+    }
     await click('#seat')
     assert(!(await state()).piloting)
     assert(!(await ui('#orders')))
@@ -312,6 +334,8 @@ try {
     await click(order('retry'))
     assert.equal((await state()).hull, 100)
     assert.equal((await state()).scars.length, 0)
+    assert.equal((await state()).faults.length, 0)
+    await draw('retry', true)
     assert.equal((await state()).time, 0)
     await step(2)
     await page.keyboard.down('Space')
@@ -364,6 +388,7 @@ try {
     assert((await state()).travel)
     assert(!(await state()).piloting)
     assert(await page.evaluate(() => tour.warp.encounter.scars.length > 0))
+    assert(await page.evaluate(() => tour.warp.encounter.faults.length > 0))
     await seat()
     assert(!(await ui('#abort')))
     await key('x')

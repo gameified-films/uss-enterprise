@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import {
   encounter,
+  limits,
+  maxFaults,
+  incomingPoint,
+  faultOrigin,
+  socket,
   clearance,
   charging,
   deck,
@@ -157,6 +162,81 @@ avoid.order('escape')
 avoid.advance(5)
 assert.equal(avoid.state.phase, 'retreat')
 
+// Check both new hard stops, including the instrument's wider orbital range.
+const forward = encounter(0.3)
+const reverse = encounter(0.3)
+forward.advance(4, { x: 1, forward: 1 })
+reverse.advance(4, { x: -1, forward: -1 })
+assert.deepEqual([forward.state.x, forward.state.forward], [56, 62])
+assert.deepEqual([reverse.state.x, reverse.state.forward], [-56, -45])
+assert(-forward.state.target.z < -reverse.state.target.z)
+assert.equal(forward.state.vx, 0)
+assert.equal(reverse.state.speed, 0)
+
+// Neither a braced heavy torpedo nor a clean miss should trip the bridge.
+for (const defend of ['boost', 'dodge', 'idle']) {
+  const sim = encounter(0.3)
+  const { state } = sim
+  sim.advance(12.34)
+  assert.equal(state.incoming.length, 1)
+  assert(state.incoming[0].heavy)
+  if (defend === 'boost') sim.order('boost')
+  sim.advance(2.1, defend === 'dodge' ? { x: -1 } : {})
+  if (defend === 'idle') {
+    assert.equal(state.hull, 100)
+    assert.deepEqual(
+      state.faults.map((f) => f.site),
+      ['relay'],
+    )
+  } else {
+    assert.equal(state.faults.length, 0)
+    assert.equal(defend === 'boost' ? state.blocked : state.dodged, 1)
+  }
+}
+
+const hits = []
+const exposed = encounter(0.3, (e) => {
+  if (e.kind === 'breach' || e.kind === 'overload') hits.push(e)
+})
+exposed.advance(27)
+const damage = exposed.state
+assert.deepEqual(
+  damage.faults.map((f) => f.site),
+  ['relay', 'canopy', 'aft', 'helm'],
+)
+assert.equal(damage.breaches, damage.scars.length + 1)
+assert(damage.scars.some((p) => p.x > 32))
+assert(damage.scars.some((p) => p.x < -20))
+assert(damage.scars.some((p) => p.z > 0))
+assert(damage.scars.every((p) => p.y === deck(p.x, p.z)))
+for (const hit of hits) {
+  if (hit.kind === 'overload') assert.deepEqual(hit.point, faultOrigin(hit))
+  else {
+    const start = hit.shot.origin
+    const final = incomingPoint(start, hit.point, 1)
+    for (const axis of ['x', 'y', 'z']) assert(Math.abs(final[axis] - hit.point[axis]) < 0.00001)
+    if (hit.shot.bridge) assert(hit.point.y > 3 && hit.point.z > -7)
+    if (hit.point.z > 0) assert(Math.abs(incomingPoint(start, hit.point, 0.7).x) > 50)
+  }
+}
+// Lock one mount and compare its position to the transformed model, even
+// in a bank and after accumulated damage. No camera transforms are involved.
+const { raider } = await import('../src/combat/raider.js')
+const { Vector3 } = await import('three')
+const ship = raider(),
+  target = damage.target
+ship.position.copy(target)
+ship.rotation.set(target.pitch, target.yaw, target.bank, 'YXZ')
+ship.updateMatrix()
+const mount = new Vector3(21.8, -1.7, 9.6)
+const position = socket(target, mount)
+assert(mount.applyMatrix4(ship.matrix).distanceTo(position) < 0.00001)
+ship.geometry.computeBoundingBox()
+const width = ship.geometry.boundingBox.getSize(new Vector3()).x * ship.scale.x
+assert(width > 90)
+ship.geometry.dispose()
+ship.material.dispose()
+
 // Check fixed-step invariance across desktop, mobile, and intermittent
 // callbacks. All impulses, plasma locks and scars must land on the same tick.
 function replay(parts) {
@@ -184,7 +264,9 @@ for (let i = 0; i < 30; i++) {
     sawCloak ||= s.phase === 'cloak'
     sawRush ||= s.phase === 'frenzy'
     assert([s.hull, s.shield, s.heat, s.enemyShield, s.enemyHull].every((n) => n >= 0 && n <= 100))
-    assert(Math.abs(s.x) <= 40 && s.forward <= 38 && s.forward >= -34)
+    assert(
+      s.x >= limits.left && s.x <= limits.right && s.forward <= limits.ahead && s.forward >= limits.astern,
+    )
     assert(s.incoming.length <= 3 && s.shots.length <= 1 && s.events.length < 95)
     assert(s.pulses.length <= 2 && s.burns.length <= 6)
     assert(Object.values(s.target).every(Number.isFinite))
@@ -199,6 +281,8 @@ for (let i = 0; i < 30; i++) {
   idle.advance(70)
   assert.equal(idle.state.phase, 'defeat')
   assert(idle.state.scars.length && idle.state.scars.length <= maxScars)
+  assert(idle.state.faults.length > 0 && idle.state.faults.length <= maxFaults)
+  assert.equal(new Set(idle.state.faults.map((f) => f.site + f.side)).size, idle.state.faults.length)
 }
 console.log(
   'Kharon simulation passed across 30 approaches, including impacts, shields, heat, evasion, cloak, retreat, victory, loss and frame pacing.',

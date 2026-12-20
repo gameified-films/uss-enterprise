@@ -151,7 +151,7 @@
         <section id="combat" aria-label="Kharon tactical control" hidden>
           <div id="telemetry">
             <div class="readings own">
-              <div class="registry"><strong>Enterprise</strong> NCC-1701</div>
+              <div class="registry"><strong>Enterprise</strong> <span id="damageSite">NCC-1701</span></div>
               <div class="resource" id="shield">Shields <b></b><span><i></i></span></div>
               <div class="resource" id="hull">Hull <b></b><span><i></i></span></div>
             </div>
@@ -161,7 +161,7 @@
               <span class="sr-only" id="tacticalNotice" role="status"></span>
             </div>
             <div class="readings foe">
-              <div class="registry"><strong>Raider</strong> <span id="bearingRange"></span></div>
+              <div class="registry"><strong>Warbird</strong> <span id="bearingRange"></span></div>
               <div class="resource" id="enemyShield">Shields <b></b><span><i></i></span></div>
               <div class="resource" id="enemyHull">Hull <b></b><span><i></i></span></div>
             </div>
@@ -176,10 +176,11 @@
               <button type="button" data-order="left" aria-label="Strafe left" aria-keyshortcuts="A">←<kbd>A</kbd></button>
               <button type="button" data-order="right" aria-label="Strafe right" aria-keyshortcuts="D">→<kbd>D</kbd></button>
               <button type="button" data-order="astern" aria-label="Reverse impulse" aria-keyshortcuts="S">↓<kbd>S</kbd></button>
-              <small>Impulse</small>
               <span id="maneuver" aria-hidden="true">
-                <i id="fireLane"></i>
-                <i id="position"></i>
+                <span class="bounds">
+                  <i id="fireLane"></i>
+                  <i id="position"></i>
+                </span>
               </span>
             </div>
             <div id="systemsPad">

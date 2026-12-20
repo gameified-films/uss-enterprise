@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { warbirdScale } from './encounter.js'
 
 // A continuous upper crescent and a second, forward-swept spar curl around
 // two open bays. Each rib is a tapered elliptical section. Build these into
@@ -137,6 +138,63 @@ export function raider() {
     ],
     light,
   )
+  // The heavy hull has a recessed hangar between two stacks of armor.
+  // Keep the pilot house proud of the shoulders in a head-on silhouette.
+  shell(
+    [
+      [-18, 0, 0, 0.1, 0.1],
+      [-10, 0, 1, 5.3, 3],
+      [-5, 0, 1, 7.2, 4.1],
+      [2, 0, 1, 6.4, 3.94],
+      [6, 0, 1.2, 5.15, 2.83],
+      [10, 0, 1, 3.51, 1.84],
+      [12, 0, 1, 1.46, 0.42],
+    ],
+    jade,
+    0,
+    24,
+  )
+  shell(
+    [
+      [-15, 0, 1.19, 0.05, 0.1],
+      [-6, 0, 4.4, 3.6, 1.53],
+      [0.1, 0, 5.26, 3.17, 1.6],
+      [5, 0, 5.01, 2.8, 1.32],
+      [8, 0, 4.22, 1.85, 0.93],
+      [11.85, 0, 1.63, 0.17, 0.17],
+    ],
+    gunmetal,
+  )
+  shell(
+    [
+      [-6, 0, 5.21, 0.34, 0.39],
+      [0.18, 0, 6.38, 2.15, 0.81],
+      [2.8, 0, 6.42, 1.62, 0.93],
+      [6.27, 0, 5.68, 0.33, 0.3],
+    ],
+    jade2,
+  )
+  shell(
+    [
+      [-15, 0, -1.21, 0.09, 0.09],
+      [-7, 0, -3.57, 4.56, 1.81],
+      [2, 0, -4.09, 4.2, 1.88],
+      [6, 0, -3.93, 3.1, 1.37],
+      [11, 0, -3.14, 1.54, 0.96],
+      [14, 0, -2.61, 0.32, 0.2],
+    ],
+    gunmetal,
+  )
+  shell(
+    [
+      [-11, 0, -3.04, 0.4, 0.41],
+      [-5, 0, -5.17, 2.17, 1.24],
+      [2, 0, -5.79, 1.82, 1.23],
+      [7, 0, -5.09, 0.94, 0.63],
+      [11, 0, -3.6, 0.17, 0.13],
+    ],
+    dark,
+  )
   for (const side of [-1, 1]) {
     // The crescent, trailing feathers and a thin metallic leading edge.
     shell(
@@ -242,6 +300,115 @@ export function raider() {
         0,
         n,
       )
+    // Load-bearing shoulders, descending into swept armor at each nacelle.
+    // The gap between the two wings remains clear through the gun decks.
+    shell(
+      [
+        [1, -4, 2.3, 7.6, 1.92],
+        [5, -5, 3.17, 9.6, 2.74],
+        [10, -5.3, 4.28, 9.48, 2.31],
+        [15, -6, 4.83, 8.96, 2.07],
+        [19, -6.9, 4.1, 8.1, 1.85],
+        [23, -6, 2.57, 6.4, 1.51],
+        [26.1, -2, 0.08, 3.7, 1.29],
+        [28, -1, -2.32, 0.15, 0.08],
+      ],
+      jade2,
+      side,
+      20,
+    )
+    shell(
+      [
+        [1, -1, -3.1, 5.7, 1.79],
+        [6, -0.45, -3.61, 6.23, 1.35],
+        [11, 0.07, -4.77, 4.47, 1.14],
+        [16, 0.45, -5.37, 4.36, 0.91],
+        [21, 0.39, -4.63, 4.48, 1.38],
+        [24.15, 0.19, -1.77, 2.25, 0.51],
+      ],
+      dark,
+      side,
+    )
+    for (let j = 0; j < 5; j++) {
+      const x = 5 + j * 3.92
+      const h = [5.16, 6.03, 6.53, 6.35, 5.06][j]
+      const nose = 5.3 - j * 1.51
+      pod(
+        [
+          [nose - 24, x + 4.5, h - 3.16, 0.07, 0.06],
+          [nose - 16, x + 2.7, h - 0.31, 1.48, 0.69],
+          [nose - 10, x + 1.61, h, 2.15, 0.87],
+          [nose - 5, x + 0.38, h - 0.41, 2.08, 0.69],
+          [nose - 1, x - 0.6, h - 1.25, 1.01, 0.45],
+          [nose, x - 0.78, h - 1.82, 0.07, 0.1],
+        ],
+        j % 2 ? jade : gunmetal,
+      )
+      pod(
+        [
+          [nose - 14, x + 2.48, h + 0.44, 0.17, 0.09],
+          [nose - 10, x + 1.61, h + 0.86, 0.14, 0.11],
+          [nose - 5, x + 0.38, h + 0.27, 0.14, 0.08],
+          [nose - 1, x - 0.64, h - 0.84, 0.03, 0.04],
+        ],
+        j === 2 ? copper : jade2,
+        8,
+      )
+    }
+    // Forward command decks slope inward to the plasma throat.
+    pod(
+      [
+        [-11, 6.8, 0.65, 0.34, 0.13],
+        [-5, 5.5, 1.54, 2.71, 2.94],
+        [2, 5.8, 2.6, 2.74, 2.31],
+        [7, 4.64, 2.09, 2.26, 2.12],
+        [11, 3.48, 1.23, 1.71, 1.3],
+        [14.2, 1.4, -0.41, 0.13, 0.22],
+      ],
+      jade2,
+    )
+    pod(
+      [
+        [-11, 6.7, -1.22, 0.37, 0.12],
+        [-6, 6.1, -1.03, 2.37, 2.46],
+        [2, 5.26, -1.19, 2.28, 2.54],
+        [8, 4.69, -1.76, 1.39, 1.73],
+        [13.5, 2.31, -2.71, 0.22, 0.16],
+      ],
+      dark,
+    )
+    pod(
+      [
+        [-17, 25, 3.13, 0.15, 0.19],
+        [-11, 24.74, 1.16, 2.18, 2.07],
+        [-6, 24.67, 0.15, 2.71, 2.76],
+        [1, 23.61, -1.28, 3.15, 2.63],
+        [5, 23.37, -2.04, 2.75, 1.97],
+        [8.9, 22.7, -2.2, 1.16, 0.86],
+      ],
+      jade,
+    )
+    pod(
+      [
+        [-12, 25.44, 1.03, 0.48, 0.14],
+        [-6, 26.7, 0.14, 1.34, 0.99],
+        [2, 26.21, -0.93, 1.5, 1.16],
+        [7, 25.5, -2.45, 1.21, 0.88],
+        [11, 24.21, -4.03, 0.1, 0.11],
+      ],
+      gunmetal,
+    )
+    pod(
+      [
+        [-9, 26.79, 1.48, 0.14, 0.15],
+        [-3, 27.63, 0.34, 0.31, 0.27],
+        [3.8, 26.93, -1.07, 0.33, 0.31],
+        [6.8, 26.45, -2.21, 0.22, 0.2],
+        [10.4, 24.54, -3.81, 0.06, 0.03],
+      ],
+      glass,
+      8,
+    )
     pod(
       [
         [-14, 23, 1.41, 0.16, 0.09],
@@ -428,7 +595,20 @@ export function raider() {
         col+=mix(vec3(.68,.55,.42),vec3(.29,.64,.59),smoothstep(-12.,6.,p.x))*rim*.34;
         col+=vec3(.74,.21,.07)*max(0.,dot(N,vec3(-.77,-.64,0.)))*.31;
         if(c.g>.8) col=c*(.89+.11*sin(clock*3.+p.z*.18)+pulse);
-        if(abs(p.x)<19. && abs(p.x)>5. && d.y>.41 && d.x<.22 && f>.76) col+=vec3(.54,.65,.56);
+        // Deck lights follow the armor, fading below a pixel at long range.
+        vec2 zone=vec2(abs(p.x)+.32*p.z,p.y+.07*p.z);
+        vec2 port=zone*vec2(2.25,2.14);
+        vec2 aa=max(fwidth(port),.035);
+        float block=hash(floor(port*vec2(.19,1.)));
+        vec2 lit=1.-smoothstep(vec2(.075,.04),vec2(.22,.135)+.27*aa,abs(fract(port)-.5));
+        if(c.g<.8 && block>.62 && abs(N.y)<.77) {
+          float light=lit.x*lit.y*(1.-smoothstep(.49,1.24,max(aa.x,aa.y)));
+          col+=mix(vec3(.56,1.,.93),vec3(1.,.69,.33),step(.89,block))*light;
+        }
+        float belt=exp(-abs(p.y-.14*p.z-2.21)*8.)*smoothstep(4.,7.,abs(p.x));
+        col=mix(col,vec3(.016,.048,.061),.62*belt);
+        col+=vec3(.094,.59,.34)*belt*smoothstep(.16,.33,f);
+        col+=vec3(.01,.128,.086)*exp(-.57*abs(p.y+.5))*smoothstep(.36,2.,abs(p.x));
         float scorch=smoothstep(.08,.65,damage)*(1.-smoothstep(.0,3.7,length(p-vec3(4.,2.,4.))+1.1*f));
         scorch+=smoothstep(.47,.89,damage)*(1.-smoothstep(.2,5.,length(p-vec3(-15.,4.,3.))+1.45*f));
         col=mix(col,vec3(.028,.016,.044)+vec3(1.52,.41,.09)*f*f*(.82+.18*sin(3.*clock+p.z)),scorch);
@@ -453,6 +633,7 @@ export function raider() {
       }`,
   })
   const model = new T.Mesh(geometry, material)
+  model.scale.copy(warbirdScale)
   model.frustumCulled = false
   return model
 }

@@ -1,4 +1,4 @@
-import { impactPoint } from './encounter.js'
+import { impactPoint, incomingPoint } from './encounter.js'
 import { phaserTakes, sample } from './foley.js'
 
 const clamp = (v) => Math.max(-0.96, Math.min(0.96, v))
@@ -58,12 +58,14 @@ export function combatMix(ctx, destination) {
   let rightX = 1,
     rightZ = 0,
     earX = 0,
+    earZ = 0,
     facing = 1
   function listener(camera, when = ctx.currentTime) {
     const m = camera.matrixWorld.elements
     rightX = m[0]
     rightZ = m[2]
     earX = camera.position.x
+    earZ = camera.position.z ?? 0
     const forward = Math.max(0, m[10])
     if (Math.abs(forward - facing) < 0.02) return
     facing = forward
@@ -200,6 +202,18 @@ export function combatMix(ctx, destination) {
         voice('piston', heavy ? 0.52 : 0.31, 1.1, pan * 0.46, 0.04, pressure)
         if (heavy) voice('crush', 0.33, 1.08, pan * 0.42, 0.076, pressure)
         break
+      case 'overload': {
+        // Local bus short, then the loose cover hitting the deck. Use the
+        // same reference-shaped voices as the existing shield and hull hits.
+        const dx = point.x - earX,
+          dz = point.z - earZ
+        const at = clamp((rightX * dx + rightZ * dz) / Math.max(1.6, Math.hypot(dx, dz) * 0.78))
+        voice('arc', 0.38, 1.18, at, 0.06, room)
+        voice('splinter', 0.25, 0.97, at, 0.19, room)
+        voice('arc', 0.18, 0.76, at, 0.42, room)
+        voice('splinter', 0.19, 1.33, at * 0.72, 0.82, room)
+        break
+      }
       case 'secondary': {
         const v = event.local ? 0.23 : 0.36
         voice('shear', v, 1.34)
@@ -272,8 +286,7 @@ export function combatMix(ctx, destination) {
       if (!voice) continue
       const u = (state.time - shot.born) / shot.duration
       const contact = impactPoint(state, shot)
-      const x = shot.origin.x + (contact.x - shot.origin.x) * u
-      const z = shot.origin.z + (contact.z - shot.origin.z) * u
+      const { x, z } = incomingPoint(shot.origin, contact, u)
       const pan = azimuth(x, z)
       voice.stereo.pan.cancelScheduledValues(when)
       voice.stereo.pan.setTargetAtTime(pan, when, 0.029)

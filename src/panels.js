@@ -9,6 +9,7 @@ const displays = new Map()
 const seconds = { value: 0 }
 const readiness = { value: new THREE.Vector4() }
 const contact = { value: new THREE.Vector2() }
+const shorted = { value: new THREE.Vector2() }
 const sizes = {
   helm: [1024, 512],
   keys: [768, 192],
@@ -22,6 +23,15 @@ const mode = { keys: 0, helm: 1, wide: 2, square: 3, vertical: 4, panorama: 2, d
 
 export function updatePanels(timeSeconds, battle, reduced = false) {
   seconds.value = timeSeconds
+  shorted.value.setScalar(0)
+  if (battle) {
+    for (const f of battle.faults) {
+      if (f.site !== 'helm' && f.site !== 'canopy') continue
+      const age = battle.time - f.born - 0.135
+      if (age > 0)
+        shorted.value[f.side < 0 ? 'x' : 'y'] = reduced ? 0.61 : 0.69 + 0.31 * Math.exp(-age * 0.68)
+    }
+  }
   if (battle) {
     const s = battle
     readiness.value.set(
@@ -55,6 +65,7 @@ export function panel(kind, variant = 0) {
       shader.uniforms.scars = combatUniforms.scars
       shader.uniforms.readiness = readiness
       shader.uniforms.contact = contact
+      shader.uniforms.shorted = shorted
       shader.uniforms.displayType = { value: mode[kind] }
       shader.uniforms.channel = { value: v }
       shader.fragmentShader =
@@ -64,7 +75,7 @@ export function panel(kind, variant = 0) {
         uniform vec4 readiness, planUV;
         uniform int wounds;
         uniform vec4 scars[${maxScars}];
-        uniform vec2 contact;
+        uniform vec2 contact, shorted;
       ` +
         shader.fragmentShader.replace(
           '#include <map_fragment>',
@@ -139,6 +150,14 @@ export function panel(kind, variant = 0) {
             vec3 tint=fill<.22?vec3(1.,.051,.012):shield?vec3(.08,.72,1.):vec3(.91,.74,.43);
             float level=step(f,fill)*step(.105,fract(f*32.));
             diffuseColor.rgb=.20*diffuseColor.rgb+tint*level*.72;
+          }
+          if(displayType==1. && dot(shorted,shorted)>0.) {
+            float side=channel<.5?shorted.x:shorted.y;
+            vec2 p=screenUV-vec2(channel<.5?.27:.73,.41);
+            float split=fract(sin(floor(p.y*48.)*143.26)*143.6);
+            float vignette=1.-smoothstep(.1,.55,length(p*vec2(1.31,.82))+.16*split);
+            diffuseColor.rgb*=1.-min(.98,side*(.45+vignette));
+            diffuseColor.rgb+=vec3(.83,.11,.02)*side*vignette*step(.93,split)*.5;
           }
         }
       `,

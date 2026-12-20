@@ -1,0 +1,486 @@
+import * as T from 'three'
+import { ease } from '../course.js'
+import { faultOrigin } from './encounter.js'
+import { deckY, helmZ, level } from '../deck.js'
+import { span, glassZ } from '../layout.js'
+
+const hot = [1, 0.31, 0.041],
+  white = [1, 0.81, 0.46],
+  arc = [0.32, 0.71, 1]
+const add = (p, x, y, z) => ({ x: p.x + x, y: p.y + y, z: p.z + z })
+const helm = helmZ * span
+
+// The room is a frozen batch. These two draws share its depth, including
+// in the cached flight pass, but never become part of the cached image.
+function live(scene, mesh, name) {
+  mesh.name = name
+  mesh.layers.enable(1)
+  mesh.frustumCulled = false
+  scene.add(mesh)
+  return mesh
+}
+
+function discharge(scene) {
+  const geometry = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(2, 2))
+  const capacity = 2880
+  const attribute = (name) => {
+    const a = new T.InstancedBufferAttribute(new Float32Array(4 * capacity), 4)
+    geometry.setAttribute(name, a.setUsage(T.DynamicDrawUsage))
+    return a
+  }
+  const from = attribute('startSize'),
+    to = attribute('endStyle'),
+    tint = attribute('radiance')
+  const material = new T.ShaderMaterial({
+    premultipliedAlpha: true,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      attribute vec4 startSize, endStyle, radiance;
+      varying vec4 vTint;
+      varying vec2 xy;
+      varying float mode;
+      void main(){
+        vec3 a=(modelViewMatrix*vec4(startSize.xyz,1.)).xyz;
+        vec3 b=(modelViewMatrix*vec4(endStyle.xyz,1.)).xyz;
+        vec2 axis=b.xy-a.xy;
+        float l=length(axis);
+        vec2 dir=l<.00001?vec2(1.,0.):axis/l;
+        vec3 p=mix(a,b,uv.x);
+        p.xy+=startSize.w*(dir*position.x+vec2(-dir.y,dir.x)*position.y);
+        xy=position.xy;
+        mode=endStyle.w;
+        vTint=radiance;
+        gl_Position=projectionMatrix*vec4(p,1.);
+      }`,
+    fragmentShader: `
+      varying vec2 xy;
+      varying vec4 vTint;
+      varying float mode;
+      float hash(vec2 p){return fract(sin(dot(p, vec2(37.61,7.19)))*19431.25);}
+      float noise(vec2 p){
+        vec2 u=fract(p);u*=u*(3.-2.*u);
+        p=floor(p);
+        return mix(mix(hash(p),hash(p+vec2(1.,0.)),u.x),
+          mix(hash(p+vec2(0.,1.)),hash(p+vec2(1.)),u.x),u.y);
+      }
+      void main(){
+        float r=dot(xy,xy);
+        vec3 c=vTint.rgb;
+        float a=0.;
+        if(mode<.5){
+          float w=abs(xy.y);
+          float heat=exp(-w*4.6)*smoothstep(-1.,.6,xy.x);
+          c=(c*heat+vec3(1.,.55,.21)*pow(heat,3.))*(1.-smoothstep(.78,1.,xy.x));
+        }else if(mode<1.5){
+          c*=max(0.,1.-r)*(.19*exp(-r*3.)+exp(-r*52.)+1.8*exp(-r*450.));
+        }else if(mode<2.5){
+          vec2 p=xy*3.+vTint.rg*24.;
+          float v=noise(p)*.52+.31*noise(p*2.25)+.17*noise(p*5.);
+          a=(1.-smoothstep(.02,.9,r))*smoothstep(.2,.78,v);
+          c*=.44+.64*v;
+        }else{
+          a=1.-smoothstep(.3,1.,abs(xy.y));
+          c=mix(c,vec3(.58,.79,.92),smoothstep(.13,.61,xy.y)*.81);
+        }
+        gl_FragColor=vec4(c,1.);
+        #include <colorspace_fragment>
+        gl_FragColor.rgb*=vTint.w*(mode>1.5?a:1.);
+        gl_FragColor.a=a*vTint.w;
+      }`,
+  })
+  const mesh = live(scene, new T.Mesh(geometry, material), 'Bridge discharge')
+  mesh.renderOrder = 24
+  let n = 0
+  function put(a, b, width, c, strength, style = 0) {
+    if (n === capacity || strength <= 0.001) return
+    from.setXYZW(n, a.x, a.y, a.z, width)
+    to.setXYZW(n, b.x, b.y, b.z, style)
+    tint.setXYZW(n++, c[0], c[1], c[2], strength)
+  }
+  function finish() {
+    mesh.visible = n > 0
+    geometry.instanceCount = n
+    for (const a of [from, to, tint]) {
+      a.clearUpdateRanges()
+      a.addUpdateRange(0, n * 4)
+      a.needsUpdate = true
+    }
+    n = 0
+  }
+  return { put, finish }
+}
+
+// Sheared strips of casing, snapped cable and short, irregular metal
+// fragments. Instance colors also carry radiant heat from fresh breaks.
+function cladding(scene) {
+  const geometry = new T.BoxGeometry(1, 1, 1)
+  const v = geometry.attributes.position
+  for (let i = 0; i < v.count; i++) {
+    v.setX(i, v.getX(i) + v.getZ(i) * 0.16)
+    v.setY(i, v.getY(i) * (v.getX(i) < 0 ? 0.92 : 1))
+  }
+  geometry.computeVertexNormals()
+  const material = new T.ShaderMaterial({
+    vertexShader: `
+      varying vec3 col;
+      void main(){
+        vec3 n=normalize(mat3(instanceMatrix)*normal);
+        float sun=max(0.,dot(n,normalize(vec3(-.3,.63,-.81))));
+        col=instanceColor*(.21+.17*n.y+sun*.97)+vec3(.2,.25,.3)*pow(sun,9.);
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+      }`,
+    fragmentShader: `
+      varying vec3 col;
+      void main(){
+        gl_FragColor=vec4(col,1.);
+        #include <colorspace_fragment>
+      }`,
+  })
+  const mesh = live(scene, new T.InstancedMesh(geometry, material, 512), 'Bridge wreckage')
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  const transform = new T.Object3D(),
+    tint = new T.Color()
+  let n = 0
+  function piece(p, w, h, d, rx, ry, rz, c, heat = 0) {
+    if (n >= mesh.instanceMatrix.count) return
+    transform.position.copy(p)
+    transform.rotation.set(rx, ry, rz, 'YXZ')
+    transform.scale.set(w, h, d)
+    transform.updateMatrix()
+    mesh.setMatrixAt(n, transform.matrix)
+    mesh.setColorAt(n++, tint.setRGB(c + heat, c * 0.99 + heat * 0.19, c * 1.06 + heat * 0.03))
+  }
+  function finish() {
+    mesh.visible = n > 0
+    mesh.count = n
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    n = 0
+  }
+  return { piece, finish }
+}
+
+// Reconstruct a fault from its seed just once. Sampling absolute ages
+// preserves the arcs, bounces and settled locations across pauses, dropped
+// frames and camera changes. Only the encounter holds these keys alive.
+function buildFault(fault, reduced) {
+  let state = 83 + fault.seed
+  const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296
+  const { side, site } = fault
+  const glass = site === 'canopy'
+  const consoleHit = site === 'helm'
+  const aft = site === 'aft'
+  const source = faultOrigin(fault)
+  const x = source.x
+  const panel = { x: side * 1.26, y: level.helm + 0.98, z: helm - 0.14 }
+  const fragments = [],
+    sparks = [],
+    cracks = [],
+    armor = []
+  const g = 9.81
+  function eject(origin, metal, count, delay) {
+    const low = origin === panel
+    for (let i = 0; i < count; i++) {
+      const hero = metal && i === 0 && !low
+      const width = hero ? 0.34 : metal ? 0.024 + 0.12 * random() ** 2 : 0.003 + 0.009 * random()
+      const depth = width * (0.17 + 0.56 * random())
+      const thickness = metal ? Math.min(0.024, width * 0.17) : 0
+      const size = metal ? thickness : 0.008
+      const p = add(origin, (random() - 0.5) * (low ? 0.16 : 0.37), 0.02, random() * 0.053)
+      const spread = low ? 1.21 : metal ? 1.44 : 2.54
+      const vx = (random() - 0.5) * spread * 2 - side * (low ? 0.02 : consoleHit ? 1.35 : 0.43)
+      const vy = low ? 1.12 + random() * 2.45 : -random() * (metal ? 2.1 : 4.3)
+      const vz = low
+        ? (0.5 - random()) * 2.26
+        : aft
+          ? -0.45 - random() * 1.88
+          : consoleHit
+            ? random() * 1.7 - 0.83
+            : 0.38 + random() * (metal ? 2.4 : 2.88)
+      const start = delay + random() ** 2 * (low ? 0.54 : metal ? 0.42 : 0.28)
+      const extent = low ? 0.37 : 0.64
+      const drag = metal ? 0.31 : 0.52
+      const travel = (t) => t / (1 + drag * t)
+      const floor = (height) => (vy + Math.sqrt(vy * vy + 2 * g * (p.y - height))) / g
+      // Find the local height again after the estimated first contact.
+      const first = travel(floor(0))
+      const toPanel = low ? travel(floor(level.helm + 0.963)) : 0
+      const onDesk =
+        low &&
+        Math.abs(p.z + vz * toPanel - helm) < 0.295 &&
+        Math.abs(p.x + vx * toPanel) < 1.6 &&
+        Math.abs(p.x + vx * toPanel) > 0.6
+      const height = onDesk
+        ? level.helm + 0.963 - 0.187 * (p.z + vz * toPanel - helm)
+        : deckY(p.x + vx * first, p.z + vz * first)
+      const ground = height + size * 0.55 + 0.012
+      const hit = floor(ground)
+      const bounce =
+        (g * hit - vy) * (metal ? 0.13 + 0.19 * random() : 0.12 + 0.27 * random()) * (onDesk ? 0.28 : 1)
+      const settle = hit + (2 * bounce) / g
+      const end = travel(hit)
+      const impact = add(p, vx * end, ground - p.y, vz * end)
+      const lifetime = metal ? Infinity : extent + 0.51 * random()
+      const speed = (random() - 0.5) * 23,
+        phase = random() * 6.28
+      const shade = hero ? 0.67 : random() < 0.68 ? 0.014 + random() * 0.044 : 0.12 + random() * 0.37
+      function at(t) {
+        const b = Math.max(0, Math.min(settle, t) - hit)
+        const advance = t < hit ? travel(t) : end + b * (onDesk ? 0.08 : 0.35)
+        return {
+          x: p.x + advance * vx,
+          z: p.z + advance * vz,
+          y: t < hit ? p.y + t * (vy - 0.5 * g * t) : ground + b * (bounce - 0.5 * g * b),
+        }
+      }
+      if (metal)
+        fragments.push({ at, start, width, depth, thickness, phase, speed, shade, settle, hit, impact })
+      else sparks.push({ at, start, width, phase, lifetime })
+    }
+  }
+  // The near edge of the rail tears free before the secondary arc.
+  eject(source, true, reduced ? 7 : 22, 0.045)
+  eject(source, false, reduced ? 21 : 126, 0.036)
+  eject(source, false, reduced ? 8 : 69, 0.6)
+  if (consoleHit || glass) {
+    eject(panel, true, reduced ? 4 : 11, 0.147)
+    eject(panel, false, reduced ? 16 : 98, 0.135)
+  }
+  // A hit on the helm trips a second fuse ahead of the tactical eye.
+  if (consoleHit) {
+    eject({ x: side * 0.99, y: 3.06, z: -5.83 }, false, reduced ? 12 : 94, 0.22)
+  }
+  // Split metallic lip and short lengths of broken conduit. Hinged strips
+  // rotate down on the retaining screws, with the rear strip still fixed.
+  for (let i = 0; i < 10; i++) {
+    const a = (i - 4.5) * 0.054
+    armor.push({
+      p: add(source, a, 0.006, random() * 0.11 - 0.04),
+      length: 0.08 + random() * 0.21,
+      bend: (random() - 0.5) * 0.65,
+      shade: i % 4 ? 0.032 : 0.45,
+    })
+  }
+  if (glass) {
+    // Fine laminated fractures hug the inside of the curved pane.
+    const touch = (x, y) => ({ x, y, z: glassZ(x) + 0.029 })
+    function fork(p, angle, n, width) {
+      for (let i = 0; i < n; i++) {
+        const d = 0.026 + random() * 0.077
+        angle += (random() - 0.5) * 0.57
+        const q = touch(p.x + Math.cos(angle) * d, p.y + Math.sin(angle) * d)
+        if (q.y > 2.955 || Math.abs(q.x) > 4.13) break
+        cracks.push({ p, q, width: width * (1 - (0.67 * i) / n) })
+        if (n > 6 && i > 1 && random() < 0.34)
+          fork(q, angle + 0.93 * (random() < 0.5 ? -1 : 1), 4, width * 0.48)
+        p = q
+      }
+    }
+    const center = touch(x, 2.781)
+    for (let i = 0; i < 14; i++)
+      fork(center, i * 2.4, 5 + Math.floor(random() * 12), 0.0039 + random() * 0.0034)
+  }
+  return { source, panel, consoleHit, glass, armor, fragments, sparks, cracks }
+}
+
+export function bridgeDamage(scene, reduced) {
+  const faults = new WeakMap()
+  let metal,
+    light,
+    active = false
+  return (s) => {
+    if (!s?.faults.length) {
+      if (active) {
+        metal.finish()
+        light.finish()
+        active = false
+      }
+      return
+    }
+    active = true
+    metal ??= cladding(scene)
+    light ??= discharge(scene)
+    const { put } = light
+    const glow = (p, width, color, v) => put(p, p, width, color, v, 1)
+    for (const fault of s.faults) {
+      if (!faults.has(fault)) faults.set(fault, buildFault(fault, reduced))
+      const { source, panel, consoleHit, glass, armor, fragments, sparks, cracks } = faults.get(fault)
+      const t = s.time - fault.born
+      const factor = reduced ? 0.27 : 1
+      const heat = Math.exp(-t * 0.95)
+      const pop = Math.exp(-t * 9) + 0.58 * Math.exp(-Math.abs(t - 0.605) * 16)
+      const drop = ease(0, 0.22, t)
+      metal.piece(add(source, 0, 0.051, -0.039), 0.63, 0.116, 0.207, 0, -fault.side * 0.086, 0, 0.013)
+      // One face is still bolted in, the torn side hangs below the frame.
+      metal.piece(
+        add(source, -0.23 * fault.side, -0.036 * drop, 0.11),
+        0.28,
+        0.039,
+        0.118,
+        -0.18,
+        0.23,
+        -0.43 * fault.side * drop,
+        0.24,
+      )
+      metal.piece(
+        add(source, 0.23 * fault.side, -0.055 * drop, 0.12),
+        0.21,
+        0.032,
+        0.167,
+        0.19,
+        -0.06,
+        0.92 * fault.side * drop,
+        0.47,
+      )
+      for (const f of armor) {
+        const tilt = f.bend + (reduced ? 0 : 0.32 * Math.exp(-t * 2) * Math.sin(t * 16 + f.length * 17))
+        const h = f.length * drop
+        metal.piece(
+          add(f.p, 0, -0.39 * h, h * 0.18),
+          0.052,
+          h + 0.03,
+          0.023,
+          -0.39,
+          tilt,
+          tilt,
+          f.shade,
+          heat * 0.48,
+        )
+      }
+      glow(source, 0.78, arc, 2.1 * pop * factor)
+      for (const { p, q, width } of cracks) put(p, q, width, [0.031, 0.056, 0.085], 0.78, 3)
+      for (let i = 0; i < 3; i++) {
+        const k = t * (8 + i) + i
+        const r = 0.18 + 0.13 * i
+        const swing = (reduced ? 0 : 0.46 * Math.sin(k) * Math.exp(-t * 1.86)) + 0.18 * i - 0.14
+        let p = add(source, (i - 1) * 0.16, 0.02, 0.06)
+        for (let j = 0; j < 7; j++) {
+          const tilt = swing + 0.2 * Math.sin(j * 1.02 + i)
+          const h = (r * drop) / 7
+          const end = add(p, h * Math.sin(tilt), -h * Math.cos(tilt), h * 0.16)
+          metal.piece(
+            add(p, (end.x - p.x) * 0.5, (end.y - p.y) * 0.5, h * 0.08),
+            0.014,
+            h + 0.006,
+            0.014,
+            -0.16,
+            0,
+            tilt,
+            i === 1 ? 0.089 : 0.018,
+          )
+          p = end
+        }
+        const flicker = reduced ? 0 : Math.pow(Math.max(0, Math.sin(k * 0.63) * Math.cos(t * 14.62 + i)), 7)
+        glow(p, 0.081, hot, 0.79 + flicker + heat)
+        glow(p, 0.32, hot, 0.094 + heat * 0.4 + flicker * 0.44)
+        if (!reduced && (pop > 0.19 || flicker > 0.64)) {
+          let q = p
+          for (let j = 1; j <= 7; j++) {
+            const end = add(
+              p,
+              (i === 2 ? -1 : 1) * j * 0.023,
+              j * 0.01 + Math.sin(j * 32 + t * 64) * 0.024,
+              0.005,
+            )
+            put(q, end, 0.012, arc, 0.91)
+            q = end
+          }
+        }
+      }
+      if (consoleHit || glass) {
+        const start = t - 0.13
+        if (start > 0) {
+          const power = Math.exp(-start * 2.52)
+          glow(panel, 0.94, arc, power * 2.31 * factor)
+          glow(panel, 0.27, hot, 0.25 + power * 0.49)
+          for (let k = 0; k < 6; k++) {
+            const off = (k - 2.5) * 0.042
+            metal.piece(
+              add(panel, off, -0.013 + 0.011 * Math.sin(k * 8), 0.047 * Math.cos(k * 9)),
+              0.087,
+              0.029,
+              0.046,
+              0.43 * Math.cos(k),
+              k * 3.25,
+              0.51 * Math.sin(k),
+              0.023,
+              power,
+            )
+          }
+        }
+      }
+      for (const f of fragments) {
+        const a = t - f.start
+        if (a < 0) continue
+        const p = f.at(a)
+        const roll = 1 - ease(f.hit, f.settle, a)
+        const rot = f.speed * Math.min(f.settle, a)
+        const warm = Math.max(0, Math.cos(f.phase)) * Math.exp(-a * 2.9)
+        metal.piece(
+          p,
+          f.width,
+          f.thickness,
+          f.depth,
+          roll * (rot + f.phase),
+          rot * 0.57 + f.phase,
+          roll * (rot * 0.83),
+          f.shade,
+          warm,
+        )
+        if (a > f.hit && a < f.settle) glow(f.impact, 0.14, hot, warm * 1.7)
+      }
+      if (t < 2)
+        for (const s of sparks) {
+          const a = t - s.start
+          if (a < 0 || a >= s.lifetime) continue
+          const p = s.at(a)
+          const l = 1 - ease(s.lifetime * 0.46, s.lifetime, a)
+          const q = s.at(Math.max(0, a - 0.013 - 0.012 * Math.cos(s.phase) ** 2))
+          put(q, p, s.width, hot, 2.9 * l * factor)
+          put(q, p, s.width * 0.39, white, 2.1 * l * factor)
+          glow(p, s.width * 6, hot, l * 0.62 * factor)
+        }
+      // Hot droplets occasionally break free from exposed copper. No
+      // recurring flashes or motion in the reduced-motion presentation.
+      if (t > 1.8 && t < 17 && !reduced) {
+        const cycle = 2.9 + (fault.seed % 5) * 0.25
+        const age = (t - 1.8 + cycle * 0.63) % cycle
+        for (let i = 0; i < 7; i++) {
+          const a = age - i * 0.043
+          if (a < 0 || a > 0.655) continue
+          const ember = (b) =>
+            add(source, 0.16 + Math.cos(i * 5) * b * 0.51, -0.39 - 1.03 * b - 4.9 * b * b, 0.1 + b * 0.32)
+          const p = ember(a)
+          const l = 1 - ease(0.33, 0.655, a)
+          put(ember(Math.max(0, a - 0.029)), p, 0.007, hot, 2.2 * l)
+          glow(p, 0.039, hot, l * 0.87)
+        }
+      }
+      // Cool smoke curls upward from a shorted panel, then disperses.
+      if (t < 8)
+        for (let i = 0; i < 16; i++) {
+          const a = t - 0.075 - i * 0.127
+          if (a < 0) continue
+          const low = i % 2 && (consoleHit || glass)
+          const p = add(
+            low ? panel : source,
+            0.18 * Math.sin(a * 1.6 + i * 13) + a * 0.055,
+            low ? a * 0.36 : -0.37 * (1 - Math.exp(-a * 4)) + 0.083 * a,
+            0.08 + a * 0.11,
+          )
+          const opacity = 0.46 * ease(0, 0.38, a) * (1 - ease(1.18, 4.8, a))
+          put(
+            p,
+            p,
+            0.161 + Math.sqrt(a) * 0.32,
+            [0.067 + i * 0.013, 0.075 + i * 0.008, 0.087 + i * 0.006],
+            opacity,
+            2,
+          )
+        }
+    }
+    metal.finish()
+    light.finish()
+  }
+}

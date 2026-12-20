@@ -37,7 +37,7 @@ vec2 distortSky(vec3 ray){
   if(battleTime<0. || raider.w<=0. || raider.w>=1.)return vec2(0.);
   vec3 dir=raider.xyz-cameraPosition;
   vec2 offset=ray.xy/max(.005,-ray.z)*(-dir.z)-dir.xy;
-  vec2 q=offset/vec2(39.,19.);
+  vec2 q=offset/vec2(66.,33.);
   float r=length(q);
   if(r>1.)return vec2(0.);
   vec2 noise=fog(5.*q+vec2(-battleTime,1.3*battleTime)).xy-.5;
@@ -69,7 +69,7 @@ vec3 battleView(vec3 color,vec3 ray,vec2 deckHit){
     vec3 dir=raider.xyz-cameraPosition;
     float range=max(1.,-dir.z);
     vec2 px=aim-dir.xy/range;
-    vec2 corner=abs(px)-vec2(29.,12.)/range;
+    vec2 corner=abs(px)-vec2(50.,18.)/range;
     float aa=max(.00067,fwidth(px.x)*.67);
     float gap=max(corner.x,corner.y);
     float arm=smoothstep(-.021,-.008,min(corner.x,corner.y));
@@ -85,13 +85,13 @@ vec3 battleView(vec3 color,vec3 ray,vec2 deckHit){
     float tick=fract(.5*gauge.x);
     float marks=smoothstep(.035,.18,tick);
     float edgeAA=max(.15,aa*range);
-    float lower=1.-smoothstep(.14,.22+edgeAA,abs(gauge.y+13.3));
+    float lower=1.-smoothstep(.14,.22+edgeAA,abs(gauge.y+19.6));
     float bar=lower*marks*(1.-smoothstep(-.1,.3,abs(gauge.x)-10.));
     float filled=1.-smoothstep(19.9*width,20.*width+.34,10.+gauge.x);
     vec3 strip=protectedHull?vec3(.19,1.,.77):vec3(1.,.44,.17);
     vec3 display=accent*line+strip*bar*(.13+.75*filled);
     if(charging){
-      float upper=1.-smoothstep(.16,.25+edgeAA,abs(gauge.y-13.3));
+      float upper=1.-smoothstep(.16,.25+edgeAA,abs(gauge.y-19.6));
       display+=accent*upper*(1.-smoothstep(0.,.36,abs(gauge.x)-attack.z*18.));
     }
     color+=display*indicators*smoothstep(.66,.9,raider.w);

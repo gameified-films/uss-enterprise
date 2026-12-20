@@ -1,4 +1,5 @@
 import { ease } from '../course.js'
+import { glassZ } from '../layout.js'
 
 // Simulation coordinates are the bridge's coordinates. Forward is -Z.
 // Step independently of the renderer so a skipped frame cannot lose a hit.
@@ -10,7 +11,9 @@ export const brace = 2.15
 export const jump = 5
 export const chargeTime = 1.95
 export const maxScars = 10
-export const limits = { left: -40, right: 40, ahead: 38, astern: -34 }
+export const maxFaults = 8
+export const limits = { left: -56, right: 56, ahead: 62, astern: -45 }
+export const warbirdScale = { x: 1.7, y: 1.86, z: 1.64 }
 export const dangerWidth = (shot) => (shot.heavy ? 15 : 12)
 export const distance = (s) => -s.target.z
 export const torpedoTime = (s) => distance(s) / 230
@@ -20,10 +23,12 @@ export function deck(x, z) {
   return -1.12 - 0.105 * Math.hypot(x, z) - 0.00085 * x * x
 }
 
-// Position of a socket on the raider. Same YXZ rotation as its model.
+// Position of a socket on the warbird. Same YXZ rotation as its model.
 // Keep the simulation independent of Three and the active camera.
 export function socket(t, local) {
-  const { x, y, z } = local
+  const x = local.x * warbirdScale.x
+  const y = local.y * warbirdScale.y
+  const z = local.z * warbirdScale.z
   const a = Math.cos(t.bank) * x - Math.sin(t.bank) * y
   const b = Math.sin(t.bank) * x + Math.cos(t.bank) * y
   const c = Math.sin(t.pitch) * b + Math.cos(t.pitch) * z
@@ -42,6 +47,7 @@ const banks = [
 ]
 const cadence = [0.2, 0.18, 0.42, 0.23, 0.37, 0.19, 0.24, 0.44, 0.31]
 const core = { x: 0, y: 1.3, z: 12.3 }
+export const plasmaTube = { x: 0, y: -0.61, z: 12.52 }
 const wing = (side, tip) => (tip ? { x: side * 21.8, y: -1.7, z: 9.6 } : { x: side * 10.5, y: 4, z: 5 })
 
 // A salvo leaves its last known intercept when the green flash appears.
@@ -81,6 +87,8 @@ export function encounter(seed = 0, sound = () => {}) {
     burns: [],
     events: [],
     scars: [],
+    faults: [],
+    breaches: 0,
     dodged: 0,
     blocked: 0,
     interrupted: 0,
@@ -175,39 +183,42 @@ export function encounter(seed = 0, sound = () => {}) {
   }
   function track() {
     const t = s.time
-    // Slow, closing scissors passes. A raider commits its nose during
+    // Slow, closing scissors passes. The warbird commits its nose during
     // the charge, then banks away from the last volley or torpedo.
     const close = ease(0, 4.4, t)
     const harm = 1 - s.enemyHull * 0.01
-    const run = 0.388 * t + 0.36 * shift
-    const cross = 0.325 * t + shift + 1.64 * Math.max(0, counter - 1 + ease(0, 2.12, t - veil))
+    const run = 0.32 * t + 0.36 * shift
+    const cross = 0.253 * t + shift + 1.29 * Math.max(0, counter - 1 + ease(0, 2.12, t - veil))
     const setup = 1 - ease(0.48, 2.55, s.nextVolley - t)
     const evade = s.shots.length || s.disruption > 0 ? 1 : 0
     dodge += (evade - dodge) * dt * 2.7
-    steer += (mirror * (s.volley % 2 ? -1 : 1) * (0.084 * evade + 0.048 * setup) - steer) * dt * 1.52
-    list += (harm * (0.39 + 0.21 * Math.cos(t * 1.46)) - list) * dt * 1.31
+    steer += (mirror * (s.volley % 2 ? -1 : 1) * (0.055 * evade + 0.034 * setup) - steer) * dt * 1.52
+    list += (harm * (0.22 + 0.11 * Math.cos(t * 1.12)) - list) * dt * 1.31
     heave += (setup * (s.heavy ? -12 : -7) + 18 * evade + 15 * harm - heave) * dt * 1.18
-    const angle = mirror * (0.184 * Math.sin(cross) + 0.05 * Math.sin(0.81 * t) - 0.24 * (1 - close)) + steer
-    const range = Math.max(99, 176 + 38 * Math.cos(run) + heave + 61 * (1 - close) - s.forward)
+    const angle =
+      mirror * (0.148 * Math.sin(cross) + 0.039 * Math.sin(0.65 * t) - 0.215 * (1 - close)) + steer
+    const range = Math.max(122, 176 + 38 * Math.cos(run) + heave + 61 * (1 - close) - s.forward)
     const target = s.target
     target.z = -range
-    target.x = clamp(angle - 0.13 * Math.tanh(s.x * 0.038), -0.34, 0.34) * range
+    // Leave clearance for the outboard engines at point-blank range.
+    const arc = 0.14 + 0.15 * ease(122, 200, range)
+    target.x = arc * Math.tanh((angle - 0.139 * Math.tanh(s.x * 0.032)) / arc) * range
     target.y =
       1.6 +
-      (0.047 + 0.041 * Math.sin(0.56 * t + 0.5 * shift) + 0.023 * dodge * ease(0, 12, heave) - 0.053 * list) *
+      (0.055 + 0.029 * Math.sin(0.46 * t + 0.5 * shift) + 0.019 * dodge * ease(0, 12, heave) - 0.038 * list) *
         range
     const bearing = -Math.atan2(target.x, range)
-    const bank = (0.39 * Math.cos(cross) + 0.14 * Math.sin(0.78 * t)) * (1 - 0.68 * harm)
+    const bank = (0.205 * Math.cos(cross) + 0.086 * Math.sin(0.59 * t)) * (1 - 0.68 * harm)
     // Limited slew through the attack cone, including at a cloak boundary.
-    const face = bearing + mirror * (1 - setup * 0.79) * (0.77 * Math.cos(cross) + 0.23 * Math.cos(0.77 * t))
-    target.yaw += clamp((face - target.yaw) * dt * 2.02, -dt * 0.62, dt * 0.62)
-    target.pitch = 0.11 + 0.13 * Math.sin(0.52 * t) + 0.085 * list * Math.sin(3 * t)
-    target.bank += (mirror * (bank + list) + steer * 2 - target.bank) * dt * 1.62
+    const face = bearing + mirror * (1 - setup * 0.79) * (0.57 * Math.cos(cross) + 0.19 * Math.cos(0.52 * t))
+    target.yaw += clamp((face - target.yaw) * dt * 1.44, -dt * 0.44, dt * 0.44)
+    target.pitch = 0.095 + 0.108 * Math.sin(0.47 * t) + 0.068 * list * Math.sin(2.1 * t)
+    target.bank += (mirror * (bank + list) + steer * 1.25 - target.bank) * dt * 1.28
     if (!enrage && s.enemyHull <= 47) {
       enrage = true
       nextVeil = Math.min(nextVeil, t + 0.8)
       s.heavy = true
-      tell('Raider diverting power', 1.7)
+      tell('Warbird diverting power', 1.7)
       emit('alert')
     }
     if (t >= nextVeil && !s.incoming.length) {
@@ -238,7 +249,7 @@ export function encounter(seed = 0, sound = () => {}) {
     const ratio = clamp((215 + s.target.z) / 105, 0, 1)
     const shielded = s.enemyShield > 0
     // Timing a torpedo to land inside the heavy charge discharges the
-    // raider's field. Even a shielded ship loses its pending salvo.
+    // warbird's field. Even a shielded ship loses its pending salvo.
     const interrupt = torp && charging(s)
     const power = torp
       ? shielded
@@ -321,11 +332,43 @@ export function encounter(seed = 0, sound = () => {}) {
       emit('route')
     }
   }
+  // The ship's drawing, the physical projectile and the hit all use this
+  // location. Pair a near hit with a wide one on the other side. Every
+  // few passes the trailing shot cuts in above the saucer at deck one.
+  function aim(i, side, heavy) {
+    const spread = heavy ? 0 : random()
+    const bridge =
+      i === 1 && s.volley > 2 && (s.volley % 3 === 2 || (s.phase === 'frenzy' && s.volley % 3 === 0))
+    if (bridge) return { bridge, point: { x: side * 1.62, y: 3.19, z: -6.36 } }
+    const heading = (s.volley + Math.floor(seed * 6)) % 4
+    const rim = i === 0 && !heavy && s.volley % 3 !== 2
+    const radius = heavy
+      ? 27 + 6 * heading
+      : rim
+        ? 63 + 3 * spread
+        : i === 2
+          ? 58 + spread * 6
+          : i
+            ? 32 + 16 * spread
+            : 46 + 9 * spread
+    const angle = heavy
+      ? 0.32 + 0.11 * heading
+      : rim
+        ? 0.13 + 0.087 * heading
+        : i === 2
+          ? 1.61 + 0.52 * spread
+          : i
+            ? 0.12 + 0.29 * spread
+            : 0.68 + 0.53 * spread
+    const x = side * radius * Math.sin(angle)
+    const z = -radius * Math.cos(angle)
+    return { bridge, radius, angle: side * angle, point: { x, y: deck(x, z), z } }
+  }
   function fireVolley() {
     warning = false
     s.volley++
     const heavy = s.heavy
-    // A raider on its second pass starts leading an already moving ship.
+    // The warbird on its second pass starts leading an already moving ship.
     // A fresh course change after the launch still defeats the lock.
     const lead = s.phase === 'frenzy' ? 0.88 : 0.38
     const lock = s.x + s.vx * lead
@@ -333,33 +376,41 @@ export function encounter(seed = 0, sound = () => {}) {
     const duration = (heavy ? 1.62 : 1.27) + 0.0026 * (distance(s) - 160)
     const power = 1 + 0.39 * (1 - ease(112, 148, distance(s)))
     for (let i = 0; i < count; i++) {
-      const side = (s.volley + i) % 2 ? 1 : -1
-      const x = side * (6 + ((s.volley * 11 + counter * 7 + i * 5) % 12))
-      // Alternate deep rim notches and interior penetrations so surviving
-      // several salvos leaves a readable pattern rather than one trench.
-      const radius = heavy
-        ? 62
-        : i === 0 || (s.volley % 2 === 0 && i === 1)
-          ? 64 + 3 * random()
-          : 37 + 14 * random()
-      const z = -Math.sqrt(radius * radius - x * x)
-      const local = heavy ? core : wing(side, true)
+      const side = mirror * ((s.volley + i) % 2 ? 1 : -1)
+      const local = heavy ? plasmaTube : wing(side, true)
       const born = s.time + [0, 0.21, 0.49][i]
       s.incoming.push({
         id: ++id,
         born,
         local,
         origin: null,
-        point: { x, y: deck(x, z), z },
+        ...aim(i, side, heavy),
         heavy,
         lock,
         duration,
-        radius,
         power,
       })
     }
     s.nextVolley = s.time + (s.phase === 'frenzy' ? 2.32 : 3.35) + 0.55 * random()
     s.heavy = s.phase === 'frenzy' ? !heavy : (s.volley + 1) % 3 === 0
+  }
+  // An unbraced heavy discharge can trip a relay through the shields.
+  // Only a penetrating strike also takes hull health. Keep the damage
+  // attached to the room until this encounter is repaired or abandoned.
+  function overload(shot, point, shielded) {
+    const side = Math.sign(point.x) || 1
+    const spent = s.faults.some((f) => f.site === 'relay' && f.side === side)
+    const site = shot.bridge ? 'canopy' : point.z > 0 ? 'aft' : shielded && !spent ? 'relay' : 'helm'
+    const fault = { site, side, born: s.time, seed: shot.id, heavy: shot.heavy }
+    const previous = s.faults.findIndex((f) => f.site === site && f.side === side)
+    if (previous >= 0) s.faults.splice(previous, 1)
+    s.faults.push(fault)
+    emit('overload', faultOrigin(fault), fault)
+    const name = side < 0 ? 'Port' : 'Starboard'
+    if (site === 'aft') tell(side < 0 ? 'Operations relay blown' : 'Engineering relay blown', 1.6)
+    else if (shot.bridge) tell(name + ' bridge hit', 1.85)
+    else if (site === 'relay') tell((!s.shield ? 'Shields down · ' : '') + name + ' relay blown', 1.7)
+    else tell(side < 0 ? 'Helm console damaged' : 'Navigation console damaged', 1.6)
   }
   function hit(shot) {
     const heavy = shot.heavy
@@ -384,19 +435,25 @@ export function encounter(seed = 0, sound = () => {}) {
       if (!s.shield) tell('Shields down · Hull exposed', 1.6)
       s.shake = guarded ? 0.12 : heavy ? 0.83 : 0.43
       emit('shield', contact, { heavy, guarded, shot })
+      if (heavy && !guarded) overload(shot, contact, true)
     } else {
       s.hull = Math.max(0, s.hull - Math.round((heavy ? 36 : 15) * shot.power))
       s.lastHit = s.time
       s.shake = heavy ? 1.35 : 0.96
       const p = impactPoint(s, shot)
       const scale = heavy ? 1.42 : 1
-      if (s.scars.length === maxScars) s.scars.shift()
-      s.scars.push({ ...p, scale, born: s.time })
+      s.breaches++
       emit('breach', p, { heavy, shot })
-      const x = p.x + (p.x > 0 ? -3 : 3)
-      const z = p.z + 4.6
-      follow({ x, y: deck(x, z) + 0.45, z }, 0.32 + Math.abs(x % 4) * 0.055, heavy ? 1.06 : 0.74, false)
-      tell((p.x > 0 ? 'Starboard' : 'Port') + ' hull breach', 1.6)
+      if (!shot.bridge) {
+        if (s.scars.length === maxScars) s.scars.shift()
+        s.scars.push({ ...p, scale, born: s.time })
+        const x = p.x + (p.x > 0 ? -3 : 3)
+        const z = p.z + 4.6
+        follow({ x, y: deck(x, z) + 0.45, z }, 0.32 + Math.abs(x % 4) * 0.055, heavy ? 1.06 : 0.74, false)
+        const quadrant = p.z > 0 ? 'Aft' : p.x > 0 ? 'Starboard' : 'Port'
+        tell(quadrant + ' hull breach', 1.6)
+      }
+      if (shot.bridge || heavy || p.z > 0 || (!s.faults.length && s.hull <= 85)) overload(shot, p, false)
       if (!s.hull) end('defeat')
     }
   }
@@ -458,6 +515,15 @@ export function encounter(seed = 0, sound = () => {}) {
   }
 }
 
+// Cable trays along the glass and over the forward and aft workstations. The sound
+// source, local illumination and falling casing share one attachment.
+export function faultOrigin({ site, side }) {
+  if (site === 'aft') return { x: side * 3.88, y: 3.117, z: 4.21 }
+  if (site === 'helm') return { x: side * 3.61, y: 3.118, z: -3.4 }
+  const x = side * (site === 'canopy' ? 1.67 : 1.27)
+  return { x, y: 3.024, z: glassZ(x) + 0.22 }
+}
+
 // Run the same projection in both the flight renderer and impact resolver.
 // A shielded bolt stops several metres above and ahead of the rim.
 export function clearance(s, shot) {
@@ -465,15 +531,31 @@ export function clearance(s, shot) {
 }
 export function impactPoint(s, shot) {
   const offset = s.x - shot.lock
-  const x = shot.point.x - offset * 0.63
-  const z = -Math.sqrt(Math.max(1, shot.radius * shot.radius - x * x))
   const shields = s.guard > 0 || s.shield > 0
   const slip = ease(0, 15, clearance(s, shot))
+  // Rotate a partial dodge around the disc, even for an aft quarter hit.
+  // The forward shield intercepts flank shots before they curve around.
+  const angle = shot.bridge ? 0 : shot.angle - (offset * 0.63) / shot.radius
+  const x = shot.bridge ? shot.point.x - offset * 0.07 : shot.radius * Math.sin(angle)
+  const z = shot.bridge ? shot.point.z : -shot.radius * Math.cos(angle)
   // Follow the lost intercept away over the rim, without jumping to a
   // new endpoint on the first frame outside the hit radius.
   return {
-    x: x - offset * 0.86 * slip,
-    y: (shields ? -2.6 : deck(x, z)) + 11 * slip,
-    z: shields ? shot.point.z - 14 : z,
+    x: (shields ? clamp(x, -25, 25) : x) - offset * 0.86 * slip,
+    y: (shields ? (shot.bridge ? 3 : -2.6) : shot.bridge ? shot.point.y : deck(x, z)) + 11 * slip,
+    z: shields ? Math.min(-47, shot.point.z - 14) : z,
+  }
+}
+
+// Guide the flanking shots up and around the saucer instead of sending
+// a straight path through the bow to get to the aft side. The vapor trail
+// samples this same curve with a slightly earlier flight time.
+export function incomingPoint(origin, impact, u) {
+  const flank = ease(31, 53, Math.abs(impact.x))
+  const arc = Math.sin(Math.PI * u)
+  return {
+    x: origin.x + (impact.x - origin.x) * u + Math.sign(impact.x) * flank * arc * 34,
+    y: origin.y + (impact.y - origin.y) * u + flank * arc * 10,
+    z: origin.z + (impact.z - origin.z) * u,
   }
 }

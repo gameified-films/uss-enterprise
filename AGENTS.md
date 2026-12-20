@@ -28,6 +28,8 @@ npm run dev
 
 Keep the simulation on its fixed 60 Hz clock. Share the impact point across damage, audio, lighting and the camera. Keep combat on the bridge. Use the same ship coordinates for the tactical view and the captain’s view. The listener turns with the player.
 
+Keep the warbird’s model and weapon sockets on the same scale. The impulse grid and dodge checks share the limits in `src/combat/encounter.js`. Test a close pass in portrait as well as landscape. Deck scars belong on the saucer and Engineering plan. The separate `faults` list anchors damage at the canopy, relays, helm and aft stations. Test a failed defense and a successful boost. Pause during a shower, switch views and verify that debris stays in the room until repair. The cached and live renderers share the same lighting and depth.
+
 The game builds its combat sounds from the measured pitch and energy in `src/combat/contours.json`. For example, E06 provides the phaser bursts and D03 provides the structural rumble. The layer names and time ranges are in `scripts/drive/combat.py`. This optional analysis tool needs separately supplied references. Normal builds and tests use the checked-in measurements. Keep reference recordings, film audio, dialogue and music out of the combat bank.
 
 To build the battle, use `git fetch upstream dev-beta` and `git switch -c scene/first-pass upstream/dev-beta` in place of the two corresponding main-branch commands above. Keep the beta separate from the main release. If the change depends on the battle, compare and submit it against `dev-beta` for review.
@@ -50,7 +52,8 @@ Choose **Enter bridge**. From Sol press **2**, **E**, **[**, **J**. Steer with *
 | Course, warp effects and ship motion | `src/course.js`, `src/warp.js`, `src/inertia.js`, `src/drive.glsl`, `src/strain.js` |
 | Windshield charts and approach angles | `src/viewer.js`, `src/hologram.js`, `src/approach.js` |
 | Kharon encounter and seated controls | `src/combat/encounter.js`, `src/combat/command.js`, `src/combat/command.css` |
-| Raider, fire and fragments | `src/combat/raider.js`, `src/combat/effects.js`, `src/combat/fire.js` |
+| Bridge damage, lighting and recoil | `src/combat/bridge-damage.js`, `src/combat/response.js`, `src/flight-pass.js` |
+| Warbird, fire and fragments | `src/combat/raider.js`, `src/combat/effects.js`, `src/combat/fire.js` |
 | Glass, projectile depth and damage | `src/combat/exterior.js`, `src/combat/damage.glsl`, `src/combat/plating.js` |
 | Combat synthesis and listener | `src/combat/contours.json`, `src/combat/foley.js`, `src/combat/audio.js`, `src/sound.js` |
 | Recoil, spill and instrument displays | `src/combat/response.js`, `src/panels.js`, `src/optics.js` |

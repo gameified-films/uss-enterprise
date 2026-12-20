@@ -200,6 +200,18 @@ export function commandDeck(ui, manual, navigate) {
         text(number, v + '%')
       }
     }
+    // Keep evasive instructions independent of the local casualty readout.
+    const damage = s.faults.at(-1)
+    const damageSite = el('damageSite')
+    const active = damage && s.time - damage.born < 3.1
+    damageSite.classList.toggle('warning', !!active)
+    const locations = {
+      aft: 'Aft hit',
+      canopy: 'Bridge hit',
+      relay: 'Relay trip',
+      helm: damage?.side < 0 ? 'Helm hit' : 'Nav hit',
+    }
+    text(damageSite, active ? locations[damage.site] : 'NCC-1701')
     const incoming = s.incoming[0]
     const prelock = s.nextVolley - s.time
     const distance = Math.round(-s.target.z)
@@ -238,7 +250,7 @@ export function commandDeck(ui, manual, navigate) {
       tone = 'counter'
     } else if (s.expires > s.time) msg = s.message
     else if (prelock < 1.4) {
-      msg = s.heavy ? 'Heavy plasma charging' : 'Raider charging'
+      msg = s.heavy ? 'Heavy plasma charging' : 'Warbird charging'
       tone = 'danger'
     } else if (!s.lock) msg = 'Cloaked · Lock lost'
     else if (!s.enemyShield && !s.torpedo) msg = 'Target exposed · Use torpedoes'
@@ -345,8 +357,8 @@ export function commandDeck(ui, manual, navigate) {
           ' evaded · ' +
           s.blocked +
           ' blocked · ' +
-          s.scars.length +
-          (s.scars.length === 1 ? ' breach' : ' breaches'),
+          s.breaches +
+          (s.breaches === 1 ? ' breach' : ' breaches'),
       )
       const tip =
         s.blocked === 0

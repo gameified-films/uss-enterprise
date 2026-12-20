@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { ease } from '../course.js'
 import { fireballs } from './fire.js'
-import { socket, impactPoint, deck, charging, chargeTime } from './encounter.js'
+import { socket, plasmaTube, impactPoint, incomingPoint, deck, charging, chargeTime } from './encounter.js'
 
 // All beams, pressure waves, hot sparks and light sources share one stream.
 // Light adds RGB, never alpha, over the transparent offscreen sky.
@@ -326,12 +326,14 @@ export function effects(scene, model) {
   function projectile(a, b, u, color, size, mode) {
     // A pulse has a finite physical length. The head alone reaches the
     // target at impact. The much fainter exhaust traces the previous path.
-    const heavy = mode === 'torpedo'
+    const plasma = mode === 'warhead'
+    const heavy = mode === 'torpedo' || plasma
     const beam = mode === 'pulse'
-    const q = lerp(a, b, u)
+    const pathPoint = plasma || mode === 'plasma' ? incomingPoint : lerp
+    const q = pathPoint(a, b, u)
     const path = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z))
-    const tail = lerp(a, b, Math.max(0, u - (beam ? 38 : heavy ? 14 : 26) / path))
-    const wake = lerp(a, b, Math.max(0, u - (beam ? 76 : 44) / path))
+    const tail = pathPoint(a, b, Math.max(0, u - (beam ? 38 : heavy ? 14 : 26) / path))
+    const wake = pathPoint(a, b, Math.max(0, u - (beam ? 76 : 44) / path))
     const resolve = 1 + 0.76 * ease(162, 418, camDistance.distanceTo(q))
     size *= resolve
     const width = size * (beam ? 1.19 : 0.81)
@@ -345,12 +347,18 @@ export function effects(scene, model) {
       // Hot, ragged ejecta in the wake. Use the existing light stream.
       for (let i = 0; i < 9; i++) {
         const phase = (u * 4.3 + i * 0.618) % 1
-        const fleck = lerp(a, b, Math.max(0, u - (phase * 21) / path))
+        const fleck = pathPoint(a, b, Math.max(0, u - (phase * 21) / path))
         const theta = i * 4.1 + u * 1.8
         const r = (0.3 + phase * 1.16) * size
         const dx = Math.cos(theta) * r,
           dy = Math.sin(theta) * r
-        line(point(fleck, dx, dy), point(fleck, dx * 0.63, dy * 0.63, -4.4), 0.31, blue, 1.19 * (1 - phase))
+        line(
+          point(fleck, dx, dy),
+          point(fleck, dx * 0.63, dy * 0.63, -4.4),
+          plasma ? 0.41 : 0.31,
+          plasma ? teal : blue,
+          1.19 * (1 - phase),
+        )
       }
     }
     if (u < 0.42) {
@@ -393,7 +401,7 @@ export function effects(scene, model) {
         glow(p, 5.4, teal, 0.72 * s.visibility)
         glow(p, 9, teal, 0.22 * s.visibility * flare, 3, 0.74)
       }
-      p.set(0, -0.61, 12.52).applyMatrix4(model.matrix)
+      p.copy(plasmaTube).applyMatrix4(model.matrix)
       glow(p, 4.6 + energy * 10, green, (0.41 + energy * 0.8) * s.visibility)
       glow(p, 13 + energy * 9, green, (0.51 + energy) * s.visibility * flare, 3, 1.4)
       if (charging(s)) {
@@ -426,7 +434,14 @@ export function effects(scene, model) {
       if (!bolt.origin) continue
       const age = t - bolt.born
       const impact = impactPoint(s, bolt)
-      projectile(bolt.origin, impact, age / bolt.duration, green, bolt.heavy ? 1.88 : 1.07, 'plasma')
+      projectile(
+        bolt.origin,
+        impact,
+        age / bolt.duration,
+        green,
+        bolt.heavy ? 2.16 : 1.07,
+        bolt.heavy ? 'warhead' : 'plasma',
+      )
       const local = bolt.local
       u.launch.value.set(local.x, local.y, local.z, Math.exp(-age * 9) * dim)
     }
@@ -473,7 +488,7 @@ export function effects(scene, model) {
         burst(b, age, e.id, e.scale)
       }
       if (e.kind === 'disrupt' && age < 1.45) {
-        const core = point(target, 0, 0, 13)
+        const core = socket(target, plasmaTube)
         glow(core, 10 + age * 44, teal, 1.55 * Math.exp(-age * 3.77), 2)
         glow(core, 22, blue, 1.17 * Math.exp(-age * 3.9))
         spray(core, age, e.id, 46, 24, teal)
@@ -493,7 +508,7 @@ export function effects(scene, model) {
       if (e.kind === 'miss' && age < 0.44) {
         const sign = e.side
         const end = point(at, sign * 44, 5, 32)
-        projectile(at, end, age / 0.44, green, e.shot.heavy ? 1.88 : 1.07, 'plasma')
+        projectile(at, end, age / 0.44, green, e.heavy ? 2.16 : 1.07, e.heavy ? 'warhead' : 'plasma')
       }
       if (e.kind === 'shield' && age < 0.89) {
         const flash = Math.exp(-age * 8) * dim
@@ -502,7 +517,7 @@ export function effects(scene, model) {
         glow(at, 23, teal, streak * 1.32 * flash, 3, 1.7)
         spray(at, age, e.id, 36, 10, blue)
       }
-      if (e.kind === 'breach') burst(at, age, e.id, e.heavy ? 1.58 : 1, true)
+      if (e.kind === 'breach' && !e.shot?.bridge) burst(at, age, e.id, e.heavy ? 1.33 : 1, true)
       if (e.kind === 'victory') {
         burst(at, age, e.id, 5, true)
         glow(at, 145, white, 2.94 * streak * Math.exp(-age * 3.5), 3, 6.2)

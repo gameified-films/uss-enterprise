@@ -1,5 +1,5 @@
 import { spill } from './space.js'
-import { breaker } from './combat/response.js'
+import { breaker, damageLights, scorched } from './combat/response.js'
 import { alertLamps } from './combat/exterior.js'
 import * as T from 'three'
 
@@ -25,6 +25,7 @@ const fragmentShader = /* glsl */ `
   varying vec2 texUV;
   uniform samplerCube probe;
   uniform float span, alertLamps;
+  ${scorched}
   uniform sampler2D tex;
   uniform vec3 albedo, emit, spill, breaker;
   uniform float rough, metalFactor, alpha, floorType;
@@ -137,6 +138,7 @@ const fragmentShader = /* glsl */ `
       float wash=.08+.62*saturate01(dot(N,toward))+.22*facingUp;
       color+=spill*(base*wash+.42*reflected+.081*fresnel)/(1.+.018*dot(windowLight,windowLight));
     }
+    if(faults>0)color=damagedFinish(color,vP);
     gl_FragColor=vec4(color,alpha);
     #include <colorspace_fragment>
   }
@@ -165,6 +167,7 @@ export function applyFinishes(root, size = 1) {
         uniforms: {
           spill,
           alertLamps,
+          ...damageLights,
           breaker,
           probe: { value: probe },
           span: { value: size },

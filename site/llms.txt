@@ -6,7 +6,7 @@
 
 - [Agent and contributor guide](/AGENTS.md) — setup commands, scene ideas, code map, media and checks
 - [Kharon source on GitHub](https://github.com/gameified-films/uss-enterprise/tree/dev-beta) — use dev-beta for the combat version and main for the original walkthrough
-- [Kharon controls](https://github.com/gameified-films/uss-enterprise/blob/dev-beta/README.md#kharon-battle-on-dev-beta) — use B to switch between the captain’s chair and the tactical view through the forward glass
+- [Kharon controls](https://github.com/gameified-films/uss-enterprise/blob/dev-beta/README.md#kharon-battle-on-dev-beta) — use B to switch bridge views, dodge or boost against the warbird, and inspect damaged stations on foot after a hit
 - [Create a fork](https://github.com/gameified-films/uss-enterprise/fork) — work in a feature branch in your own fork
 - [Contribution guide](https://github.com/gameified-films/uss-enterprise/blob/dev-beta/CONTRIBUTING.md) — credit and review process
 - [Game recordings](/films/) — opening, bridge entry and both takes of the warp to Vesper

@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { spill } from './space.js'
-import { breaker } from './combat/response.js'
+import { breaker, damageLights, scorched } from './combat/response.js'
 import { alertLamps } from './combat/exterior.js'
 
 // CPU WebGL fallback for a stationary eye. Keep the depth of the actual
@@ -87,6 +87,8 @@ export function flightPass(renderer, scene, camera, bow) {
         spill,
         alertLamps,
         breaker,
+        ...damageLights,
+        restToWorld: { value: new T.Matrix4() },
         project,
         unproject,
       },
@@ -99,7 +101,8 @@ export function flightPass(renderer, scene, camera, bow) {
       uniform sampler2D base,depths;
       uniform vec3 spill,light,breaker;
       uniform float alertLamps;
-      uniform mat4 project,unproject;
+      uniform mat4 project,unproject,restToWorld;
+      ${scorched}
       void main(){
         vec4 v=project*vec4(tc*2.-1.,0.,1.);
         vec2 ndc=v.xy/v.w;
@@ -113,6 +116,10 @@ export function flightPass(renderer, scene, camera, bow) {
         c*=1.-.54*breaker.z;
         c+=breaker.y*(.061+.4*c)*(.75+.62*breaker.x*(tc.x-.5));
         c+=spill*(.057+.43*c)*beam;
+        if(faults>0 && depth<1.){
+          vec4 p=restToWorld*vec4(ndc,depth*2.-1.,1.);
+          c=damagedFinish(c,p.xyz/p.w);
+        }
         gl_FragColor=vec4(c,1.);
         #include <colorspace_fragment>
       }`,
@@ -134,6 +141,9 @@ export function flightPass(renderer, scene, camera, bow) {
       target.setSize(size.x, size.y)
       previous.copy(matrix)
       rest.layers.set(fixed)
+      quad.material.uniforms.restToWorld.value.copy(matrix).invert()
+      const active = damageLights.faults.value
+      damageLights.faults.value = 0
       const warning = alertLamps.value
       alertLamps.value = 0
       tint.copy(spill.value)
@@ -146,6 +156,7 @@ export function flightPass(renderer, scene, camera, bow) {
         valid = true
       } finally {
         renderer.setRenderTarget(output)
+        damageLights.faults.value = active
         alertLamps.value = warning
         spill.value.copy(tint)
       }

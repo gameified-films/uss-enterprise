@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { paneCurve as curve } from './layout.js'
 import { courseProjection } from './hologram.js'
 import { systems } from './course.js'
 import { makeSpace } from './space.js'
@@ -24,8 +25,7 @@ import {
   batch,
 } from './parts.js'
 const W = 7.89,
-  H = 2.69,
-  curve = (x) => 0.49 * (x / 3.94) ** 2
+  H = 2.69
 function curvedPlane(w, h, offset) {
   const geometry = new T.PlaneGeometry(w, h, 112, 2)
   const v = geometry.getAttribute('position')
@@ -249,7 +249,7 @@ function targeting() {
   material.setSystem = (frame) => {
     hdg.value = frame.bearing ?? 84
     selected.value = frame.system
-    compass.value = frame.reduced ? 84 : frame.compass ?? hdg.value
+    compass.value = frame.reduced ? 84 : (frame.compass ?? hdg.value)
     // The existing scales track turn, energy and braking. No texture uploads.
     const turn = frame.bank || 0
     const power = Math.max(frame.field || 0, (frame.charge || 0) * 0.74)

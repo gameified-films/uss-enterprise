@@ -190,10 +190,10 @@ export function navigation(camera, canvas, room, ui, warp) {
   function projection() {
     const a = (camera.aspect = innerWidth / innerHeight)
     camera.fov = clamp(scale + (a < 1.55 ? (1.55 - a) * 18 : 0), 28, 96)
-    if (warp.battle.tactical && a < 1) {
+    if (warp.battle.tactical && a < 1.12) {
       // Give the tracking view enough room for the full wing span in portrait.
-      const fit = (Math.atan(0.338 / a) * 360) / pi
-      camera.fov = clamp(Math.max(camera.fov, fit + scale - defaultScale), 28, 96)
+      const fit = (Math.atan(0.519 / a) * 360) / pi
+      camera.fov = clamp(Math.max(camera.fov, fit + scale - defaultScale), 28, 102)
     }
     if (pushIn < 1) {
       const from = positions[1].fov + Math.max(0, 1.55 - a) * 18

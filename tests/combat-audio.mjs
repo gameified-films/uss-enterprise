@@ -180,6 +180,7 @@ try {
       'heavy',
       'torpedo',
       'breach',
+      'overload',
     ])
       assert(stats.events.includes(k), k)
   }

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { impactPoint, socket } from './encounter.js'
+import { faultOrigin, impactPoint, incomingPoint, maxFaults, socket } from './encounter.js'
 
 // Glazing, bridge spill and recoil read the same short history.
 // XYZ = local point, W = irradiance. One slot per light type keeps the
@@ -10,6 +10,34 @@ export const flashes = {
   impactLight: { value: new T.Vector4() },
   tubeLight: { value: new T.Vector4() },
 }
+// Four distinct cable runs per side. Evaluate the same falloff in the
+// material pass and the software renderer's depth reconstruction.
+export const damageLights = {
+  faults: { value: 0 },
+  feeds: { value: Array.from({ length: maxFaults }, () => new T.Vector4()) },
+}
+export const scorched = /* glsl */ `
+  uniform int faults;
+  uniform vec4 feeds[${maxFaults}];
+  vec3 damagedFinish(vec3 color,vec3 p){
+    for(int i=0;i<${maxFaults};i++){
+      if(i>=faults)break;
+      vec3 offset=p-feeds[i].xyz;
+      vec3 local=offset*vec3(.78,1.26,1.);
+      float d=dot(local,local);
+      if(d>6.)continue;
+      vec3 grit=fract((p.xyz+p.yzx)*vec3(35.8,44.67,29.13));
+      grit+=dot(grit,grit.yzx+33.33);
+      float grain=fract((grit.x+grit.y)*grit.z)-.5;
+      float soot=1.-smoothstep(.008,.28,d*(1.+.51*grain+.23*sin(p.x*29.+p.y*27.+p.z*9.)));
+      color=mix(color,vec3(.017,.012,.018)+color*.065,.97*soot);
+      float power=feeds[i].w;
+      color+=vec3(.33,.57,1.)*power*(.13+color)/(1.+3.7*d);
+      color+=vec3(.42,.062,.004)*exp(-d*8.)*(.39+power)*(.84+.16*grain);
+    }
+    return color;
+  }
+`
 export const breaker = { value: new T.Vector3() }
 export const recoil = new T.Vector3()
 export function response(s, reduced) {
@@ -17,8 +45,15 @@ export function response(s, reduced) {
   for (const light of Object.values(flashes)) light.value.w = 0
   recoil.setScalar(0)
   breaker.value.setScalar(0)
+  damageLights.faults.value = s?.faults.length ?? 0
   if (!s) return
   const dim = reduced ? 0.22 : 1
+  for (const [i, f] of s.faults.entries()) {
+    const p = faultOrigin(f),
+      a = s.time - f.born
+    const flash = 3.7 * Math.exp(-a * 8) + 1.13 * Math.exp(-Math.abs(a - 0.61) * 13)
+    damageLights.feeds.value[i].set(p.x, p.y, p.z, flash * dim)
+  }
   function light(u, p, power) {
     if (u.value.w < power * dim) u.value.set(p.x, p.y, p.z, power * dim)
   }
@@ -27,11 +62,7 @@ export function response(s, reduced) {
     const u = (s.time - shot.born) / shot.duration
     const p = impactPoint(s, shot)
     const a = shot.origin
-    light(
-      plasmaLight,
-      { x: a.x + (p.x - a.x) * u, y: a.y + (p.y - a.y) * u, z: a.z + (p.z - a.z) * u },
-      u * u * (shot.heavy ? 2 : 1),
-    )
+    light(plasmaLight, incomingPoint(a, p, u), u * u * (shot.heavy ? 2 : 1))
   }
   // Reflect the actual outgoing paths across the plating. The bright
   // discharge stays on its bank while the pool of light races over the rim.

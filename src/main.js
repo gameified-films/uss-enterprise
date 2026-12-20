@@ -3,6 +3,7 @@ import { drift } from './inertia.js'
 import { createStrain } from './strain.js'
 import { flightPass } from './flight-pass.js'
 import { drawEncounter, prepareEncounter } from './combat/exterior.js'
+import { bridgeDamage } from './combat/bridge-damage.js'
 import { createWarp } from './warp.js'
 import { systems } from './course.js'
 import { threshold } from './layout.js'
@@ -68,6 +69,7 @@ function start() {
   const projectedAxis = new T.Vector3()
   const focus = new T.Vector2()
   const cached = software ? flightPass(renderer, scene, camera, driveAxis) : null
+  const damage = bridgeDamage(scene, reduced)
   const cull = bridgeVisibility(room.room, room.effects.hud)
   const simplify = movementDetail(room.room, software)
   const ui = controls(room.effects)
@@ -211,6 +213,7 @@ function start() {
       room.effects.hud.visible,
       spill.value,
     )
+    damage(battle)
     updatePanels(t, battle, reduced)
     room.effects.update(camera, reduced ? 0 : t, nav.aperture)
     audioPosition(camera, nav.aperture)
