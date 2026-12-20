@@ -46,6 +46,12 @@ export function createWarp(ui, reduced, manual) {
   let frame = { system: 0 },
     baseBearing = 84
   const battle = commandDeck(ui, manual, (action, ship) => {
+    if (action === 'eject') {
+      nav.unlock()
+      nav.reset()
+      return
+    }
+    if (action === 'restart' && !aboard) nav.takeCommand()
     if (aboard) {
       nav.unlock()
       nav.combatView()

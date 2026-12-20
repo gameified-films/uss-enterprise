@@ -99,6 +99,13 @@ export function commandDeck(ui, manual, navigate) {
     battleSound({ kind: 'alert' })
     sync()
   }
+  function restart() {
+    if (!match?.state.failure?.settled) return
+    el('killed').close()
+    start(match.state.crew.assigned)
+    navigate('restart')
+  }
+  el('restartBattle').onclick = restart
   function stop() {
     release()
     quietBattle()
@@ -109,6 +116,7 @@ export function commandDeck(ui, manual, navigate) {
   function allowed() {
     return (
       match &&
+      !match.state.failure?.opened &&
       aboard &&
       !el('experience').inert &&
       !document.hidden &&
@@ -187,6 +195,9 @@ export function commandDeck(ui, manual, navigate) {
   }
   function sync() {
     tray.classList.toggle('engaged', !!match)
+    const ejecting = !!match?.state.failure?.opened
+    tray.classList.toggle('ejecting', ejecting)
+    if (el('view').inert !== ejecting) el('view').inert = ejecting
     root.hidden = !match
     if (!match) {
       el('watchBattle').hidden = true
@@ -237,7 +248,7 @@ export function commandDeck(ui, manual, navigate) {
       }
     }
     text(el('viewMode'), tactical ? 'Chair view' : 'Tactical view')
-    outcome.hidden = !aboard || !result
+    outcome.hidden = !!f || !aboard || !result
     for (const b of Object.values(buttons)) if (b.disabled === aboard) b.disabled = !aboard
     for (const [k, m, bar, number] of gauges) {
       const v = Math.ceil(s[k])
@@ -278,7 +289,7 @@ export function commandDeck(ui, manual, navigate) {
       tone = ''
     if (f) {
       tone = 'danger'
-      msg = f.settled
+      msg = f.outside
         ? 'Bridge pressure lost'
         : f.opened
           ? 'Venting · ' + Math.ceil(101 * f.pressure) + ' kPa'
@@ -349,7 +360,7 @@ export function commandDeck(ui, manual, navigate) {
           msg = s.pass + ' · ' + (s.closure > 3 ? 'Closing' : s.closure < -3 ? 'Opening' : 'Steady range')
       }
     }
-    if (!aboard && (!f || result) && (!auto || s.end || s.escape)) {
+    if (!aboard && !f && (!auto || s.end || s.escape)) {
       msg =
         s.escape || s.phase === 'retreat'
           ? 'Returning to Sol'
@@ -415,7 +426,8 @@ export function commandDeck(ui, manual, navigate) {
     }
   }
   function advance(dt) {
-    if (!match) return
+    if (!match || match.state.failure?.settled) return
+    const wasOpen = match.state.failure?.opened
     const keys = new Set(held.values())
     const active = (key) => Number(keys.has(key) || taps.has(key))
     input.fire = keys.has('fire')
@@ -431,9 +443,18 @@ export function commandDeck(ui, manual, navigate) {
       }
     } while (dt > 0)
     const s = match.state
-    const ready = s.failure
-      ? s.failure.settled && s.time - s.failure.settled > 0.65
-      : s.phase === 'retreat' || s.time - s.end > 3.28
+    if (s.failure?.opened && !wasOpen) {
+      release()
+      ui.escape()
+      navigate('eject')
+    }
+    if (s.failure?.settled) {
+      result = 'defeat'
+      sync()
+      el('killed').showModal()
+      return
+    }
+    const ready = !s.failure && (s.phase === 'retreat' || s.time - s.end > 3.28)
     if (s.end && !result && ready) {
       release()
       ui.showControls()
@@ -443,8 +464,7 @@ export function commandDeck(ui, manual, navigate) {
         return
       }
       result = s.phase
-      const won = result === 'victory'
-      text(el('resultTitle'), won ? 'Orbit secured' : 'Bridge decompressed')
+      text(el('resultTitle'), 'Orbit secured')
       text(
         el('resultStats'),
         Math.round(s.end) +
@@ -456,16 +476,10 @@ export function commandDeck(ui, manual, navigate) {
           s.breaches +
           (s.breaches === 1 ? ' breach' : ' breaches'),
       )
-      const tip =
-        s.blocked === 0
-          ? 'Boost shields just as a green salvo approaches.'
-          : !s.dodged
-            ? 'Strafe out of the red band on the impulse display.'
-            : 'Interrupt a heavy charge with a torpedo.'
       const summary = s.interrupted
         ? s.interrupted + ' heavy ' + (s.interrupted === 1 ? 'attack' : 'attacks') + ' interrupted.'
         : 'Kharon is clear.'
-      text(el('resultNote'), won ? summary + ' Repair the hull and set a course.' : tip)
+      text(el('resultNote'), summary + ' Repair the hull and set a course.')
     }
     sync()
   }

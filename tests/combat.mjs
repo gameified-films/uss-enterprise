@@ -96,7 +96,7 @@ try {
           throw Error('Render state leaked')
         for (const name of ['Bridge discharge', 'Bridge wreckage']) {
           const mesh = tour.scene.getObjectByName(name)
-          if (!s?.faults.length) {
+          if (!s?.faults.length || (s.failure?.outside && name === 'Bridge discharge')) {
             if (mesh?.visible) throw Error('Bridge damage persisted after repair')
           } else {
             if (!mesh?.visible || !mesh.layers.isEnabled(1) || mesh.layers.isEnabled(2))
@@ -109,6 +109,10 @@ try {
         }
         const u = room.room.getObjectByName('Forward observation glass').material.uniforms
         const f = s?.failure
+        const shards = tour.scene.getObjectByName('Window splinters')
+        if (f?.opened && s.time - f.opened > 0.13) {
+          if (!shards?.visible || shards.count < 90) throw Error('Missing window splinters')
+        } else if (!f?.opened && shards?.visible) throw Error('Window splinters survived rematch')
         const tear = u.rupture.value
         if (f?.fractured) {
           if (
@@ -164,7 +168,9 @@ try {
     const accessible = async (label) => {
       const failures = await page.evaluate(() => {
         const list = []
-        for (const b of document.querySelectorAll('#interface button:not([disabled])')) {
+        for (const b of document.querySelectorAll(
+          '#interface button:not([disabled]), #killed[open] button',
+        )) {
           const r = b.getBoundingClientRect()
           if (!r.width || !r.height) continue
           const center = document.elementFromPoint(r.x + r.width * 0.5, r.y + r.height * 0.5)
@@ -356,7 +362,7 @@ try {
     assert.match(await page.textContent('#tacticalStatus'), /Venting.*kPa/)
     assert(!(await ui('#outcome')))
     await draw('vent')
-    await click(order('scope'))
+    assert(!(await ui(order('scope'))))
     await step(0.35)
     assert((await state()).failure.pressure < leak.failure.pressure)
     await draw('air', true)
@@ -368,13 +374,36 @@ try {
       assert.deepEqual(await state(), paused)
       await key('Escape')
     }
-    await click(order('scope'))
-    await step(5)
-    assert.equal((await state()).failure.stage, 'vacuum')
-    assert(await ui('#outcome'))
+    await step(1)
+    const outside = await state()
+    assert.equal(outside.failure.stage, 'tumbling')
+    assert.equal(outside.failure.pressure, 0)
+    assert(!(await ui('#killed')) && !(await ui('#telemetry')))
+    await draw('tumble')
+    await click('#pauseGame')
+    await step(10)
+    assert.deepEqual(await state(), outside)
+    await click('#resumeGame')
+    for (const k of ['1', 'e', 'b', 'j', 'i']) await key(k)
+    assert.deepEqual(await state(), outside)
+    await step(outside.failure.outside + 4.97 - outside.time)
+    assert(!(await ui('#killed')))
+    await step(0.05)
+    const lost = await state()
+    assert.equal(lost.failure.stage, 'lost')
+    assert(await ui('#killed'))
+    assert.equal(await page.textContent('#lossTitle'), 'Killed in action')
+    assert((await ui('#restartBattle')) && (await ui('#lossMenu')))
+    assert(!(await ui('#outcome')))
     await layouts('outcome')
     await draw('defeat')
-    await click(order('retry'))
+    await key('Escape')
+    await step(4)
+    assert.deepEqual(await state(), lost)
+    assert(await ui('#killed'))
+    await click('#restartBattle')
+    assert(!(await ui('#killed')))
+    assert(await ui('#orders'))
     assert.equal((await state()).hull, 100)
     assert.equal((await state()).failure, null)
     assert.equal((await state()).scars.length, 0)
@@ -551,8 +580,19 @@ try {
     assert(!(await ui('#watchBattle')))
     await click(order('retry'))
     assert.deepEqual((await state()).crew.assigned, all)
-    await click('#pauseGame')
-    await click('#mainMenu')
+    await assign()
+    await click('#seat')
+    await step(90)
+    assert(await ui('#killed'))
+    assert(!(await state()).piloting)
+    await click('#restartBattle')
+    assert((await state()).piloting)
+    assert(await ui('#orders'))
+    await step(90)
+    assert(await ui('#killed'))
+    await click('#lossMenu')
+    assert(await ui('#enterBridge'))
+    assert(!(await page.evaluate(() => document.getElementById('view').inert)))
     assert(!(await state()).playing)
     assert(!(await state()).piloting)
     assert.equal((await state()).system, 0)

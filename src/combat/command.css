@@ -139,10 +139,10 @@
   gap: 7px;
   padding: 0 9px;
 }
-#combat:is([data-failure='venting'], [data-failure='vacuum']) #alerts {
+#combat[data-failure='venting'] #alerts {
   position: relative;
 }
-#combat:is([data-failure='venting'], [data-failure='vacuum']) #alerts::after {
+#combat[data-failure='venting'] #alerts::after {
   content: '';
   position: absolute;
   inset: auto 9% -4px;
@@ -889,5 +889,88 @@
   }
   #combat.watching #systemsPad button {
     font-size: 11px;
+  }
+}
+
+/* The pressure gauge dies with the last of the air. Keep pause accessible
+   until the battle clock stops and the result owns the keyboard. */
+#interface.ejecting > :not(#pauseGame, #combat),
+#interface.ejecting #combat > :not(#telemetry),
+#interface.ejecting #combat:not([data-failure='venting']),
+#interface.ejecting:has(#combat[data-failure='lost']) {
+  display: none !important;
+}
+#killed {
+  margin: auto auto max(8vh, env(safe-area-inset-bottom));
+  color: #f7fbff;
+  text-align: center;
+  background: transparent;
+  border: 0;
+  padding: 9px;
+  max-width: calc(100% - 8px);
+  text-shadow: 0 2px 18px #000;
+}
+#killed::backdrop {
+  background:
+    radial-gradient(ellipse at 50% 34%, transparent 33%, #03081470 90%),
+    linear-gradient(transparent 32%, #02081345 52%, #030914ed 91%);
+}
+#killed .pauseRegistry {
+  color: #ffac8d;
+  font:
+    600 clamp(10px, 1.4vw, 12px) ui-monospace,
+    monospace;
+}
+#killed .pauseRegistry i {
+  background: #ff8767;
+  box-shadow: 0 0 10px #ff4a29bb;
+}
+#killed h2 {
+  font-size: clamp(32px, min(8.9vw, 8.5vh), 72px);
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  margin: 0.22em 0 0.52em;
+}
+.lossActions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+#killed button {
+  font-size: clamp(14px, 1.6vw, 16px);
+  font-weight: 600;
+  min-height: 48px;
+  padding: 0 clamp(13px, 2.2vw, 26px);
+  border: 1px solid #bce1ff66;
+  border-radius: 12px;
+  background-color: #102134e6;
+  gap: 8px;
+}
+#killed button:hover {
+  background: #223e5b;
+}
+#killed #restartBattle {
+  background: #daefff;
+  color: #05172b;
+}
+#killed #restartBattle:hover {
+  background: #fff;
+}
+#killed svg {
+  width: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+@media (max-height: 510px) {
+  #killed {
+    margin-bottom: max(2vh, env(safe-area-inset-bottom));
+  }
+  #killed h2 {
+    margin: 5px 0 12px;
   }
 }

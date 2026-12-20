@@ -66,9 +66,11 @@ export function setupOpening(inspection) {
     hint()
   }
   const menu = get('pauseMenu')
+  const killed = get('killed')
+  killed.oncancel = (event) => event.preventDefault()
   let restoreLock = false
   function pauseGame() {
-    if (active || menu.open) return
+    if (active || menu.open || killed.open) return
     warp?.beforePause()
     bridge.inert = true
     restoreLock = nav?.pause()
@@ -94,8 +96,9 @@ export function setupOpening(inspection) {
     resumeGame()
   }
   function mainMenu() {
-    if (active || !menu.open) return
-    menu.close()
+    if (active || (!menu.open && !killed.open)) return
+    if (killed.open) killed.close()
+    else menu.close()
     restoreLock = false
     active = true
     bridge.inert = true
@@ -117,6 +120,7 @@ export function setupOpening(inspection) {
     get('enterBridge').focus({ preventScroll: true })
   }
   get('mainMenu').onclick = mainMenu
+  get('lossMenu').onclick = mainMenu
   function unavailable() {
     if (!active) return
     card.hidden = false
@@ -203,6 +207,11 @@ export function setupOpening(inspection) {
         event.stopImmediatePropagation()
         return
       }
+      if (!active && warp?.battle.state?.failure?.opened) {
+        event.stopImmediatePropagation()
+        if (killed.open && event.code === 'KeyJ' && !event.repeat) get('restartBattle').click()
+        return
+      }
       if (!active) {
         if (event.code === 'KeyI' && !event.repeat) {
           event.stopImmediatePropagation()
@@ -218,7 +227,8 @@ export function setupOpening(inspection) {
         wake()
         return
       }
-      if (event.target.closest?.('a[href],button,input') && ['Space', 'Enter', 'NumpadEnter'].includes(key)) return
+      if (event.target.closest?.('a[href],button,input') && ['Space', 'Enter', 'NumpadEnter'].includes(key))
+        return
       if (key === 'Escape') {
         if (!card.hidden || event.repeat) return
         enter()

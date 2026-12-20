@@ -5,6 +5,7 @@ import {
   limits,
   maxFaults,
   ventTime,
+  tumbleTime,
   incomingPoint,
   faultOrigin,
   socket,
@@ -151,10 +152,19 @@ for (const seed of [0.3, 0.5, 0.85, 0]) {
     assert(f.pressure <= pressure && f.pressure >= 0)
     pressure = f.pressure
   }
-  assert.equal(f.stage, 'vacuum')
+  assert.equal(f.stage, 'tumbling')
+  assert(Math.abs(f.outside - f.opened - ventTime) < 1e-6)
+  assert.equal(tumbleTime, 5)
+  loss.advance(f.outside + tumbleTime - ship.time - 1 / 60)
+  assert(!f.settled)
   assert.equal(pressure, 0)
   const count = events.length
-  loss.advance(10)
+  loss.advance(1 / 60)
+  assert.equal(f.stage, 'lost')
+  assert(Math.abs(f.settled - f.outside - 5) < 1e-6)
+  const still = structuredClone(ship)
+  loss.advance(10, { fire: true, x: 1 })
+  assert.deepEqual(ship, still)
   assert.equal(ship.end, frozen)
   assert.equal(events.length, count)
   assert.equal(events.filter((e) => e.kind === 'defeat').length, 1)

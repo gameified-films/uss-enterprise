@@ -26,19 +26,19 @@ npm run dev
 
 ## Work on the Kharon beta
 
-Keep the simulation on its fixed 60 Hz clock. Share the impact point across damage, audio, lighting and the camera. Keep combat on the bridge. Use the same ship coordinates for the tactical view and the captain’s view. The listener turns with the player.
+Keep the simulation on its fixed 60 Hz clock. Share the impact point across damage, audio, lighting and the camera. Keep playable combat on the bridge. The forced ejection after a breach is the only exterior flight. Use the same ship coordinates for the tactical view and the captain’s view. The listener turns with the player.
 
 Use **K** or **Auto battle** at Kharon to hand the crew all three stations. The eye button or **H** clears the view. Use **B** for a different bridge perspective. Tap a station to take it over or use the normal controls for a 2.5-second override. `src/combat/crew.js` resolves helm, tactical and shield decisions before each simulation step. Keep actions on the same weapon, heat, impulse and recharge paths as manual orders. The captain alone controls delegation and retreat. Future inputs such as voice should use the same seated checks and order path in `src/combat/command.js`. Keep simulation choices independent of the camera and render rate.
 
 Keep the warbird’s model and weapon sockets on the same scale. The impulse grid and dodge checks share the limits in `src/combat/encounter.js`. Test a close pass in portrait as well as landscape. Deck scars belong on the saucer and Engineering plan. The separate `faults` list anchors damage at the canopy, relays, helm and aft stations. Test a failed defense and a successful boost. Pause during a shower, switch views and verify that debris stays in the room until repair. The cached and live renderers share the same lighting and depth.
 
-At zero hull, `end('defeat')` disables orders. Continue the fixed simulation through the warbird’s final salvos. `failure.point` anchors the last impacts, cracked glass and venting debris in both views. Start pressure loss on the last heavy impact and show results only after pressure reaches zero. Keep the ambient bed and combat mix tied to pressure. Pause during the leak, change seats and retry to check that the hull, glass and sound recover.
+At zero hull, `end('defeat')` disables orders. Continue the fixed simulation through the warbird’s final salvos. `failure.point` anchors the last impacts, cracked glass and venting debris in both views. The last heavy impact starts a 1.1-second pressure drop. Keep the ambient bed and combat mix tied to pressure. `src/combat/ejection.js` moves the eye from its current pose to the hole. At `failure.outside` the same debris continues into the exterior scene in `src/combat/orbit.js`. Freeze at `failure.settled`, exactly 300 simulation ticks after crossing the glass. Use a stable reverse view for reduced motion. Test pause during ejection, loss on foot, both end buttons and rematch cleanup.
 
 The game builds its combat sounds from the measured pitch and energy in `src/combat/contours.json`. For example, E06 provides the phaser bursts and D03 provides the structural rumble. The layer names and time ranges are in `scripts/drive/combat.py`. This optional analysis tool needs separately supplied references. Normal builds and tests use the checked-in measurements. Keep reference recordings, film audio, dialogue and music out of the combat bank.
 
 To build the battle, use `git fetch upstream dev-beta` and `git switch -c scene/first-pass upstream/dev-beta` in place of the two corresponding main-branch commands above. Keep the beta separate from the main release. If the change depends on the battle, compare and submit it against `dev-beta` for review.
 
-Choose **Enter bridge**. From Sol press **2**, **E**, **[**, **J**. Steer with **WASD**, hold **Space** to fire, and press **T** for a torpedo or **Q** to boost shields. Use **B** to switch between the tactical and chair views. Check shots from both positions. Stand up with **E** and use **6** to check the damage schematic. Return with **2** and **E**. Press **X** to retreat, then **X** again during the five-second countdown to cancel. After a fight press **J** to retry or **C** to repair and plot a course.
+Choose **Enter bridge**. From Sol press **2**, **E**, **[**, **J**. Steer with **WASD**, hold **Space** to fire, and press **T** for a torpedo or **Q** to boost shields. Use **B** to switch between the tactical and chair views. Check shots from both positions. Stand up with **E** and use **6** to check the damage schematic. Return with **2** and **E**. Press **X** to retreat, then **X** again during the five-second countdown to cancel. Press **J** to retry. After victory **C** repairs the ship and restores course control. After defeat **Main menu** returns to the launch screen.
 
 ## Build a first scene
 
@@ -56,6 +56,7 @@ Choose **Enter bridge**. From Sol press **2**, **E**, **[**, **J**. Steer with *
 | Course, warp effects and ship motion | `src/course.js`, `src/warp.js`, `src/inertia.js`, `src/drive.glsl`, `src/strain.js` |
 | Windshield charts and approach angles | `src/viewer.js`, `src/hologram.js`, `src/approach.js` |
 | Kharon encounter and seated controls | `src/combat/encounter.js`, `src/combat/command.js`, `src/combat/command.css` |
+| Ejection, orbital view and freeze | `src/combat/ejection.js`, `src/combat/orbit.js`, `src/main.js` |
 | Bridge damage, lighting and recoil | `src/combat/bridge-damage.js`, `src/combat/response.js`, `src/flight-pass.js` |
 | Warbird, fire and fragments | `src/combat/raider.js`, `src/combat/effects.js`, `src/combat/fire.js` |
 | Glass, projectile depth and damage | `src/combat/exterior.js`, `src/combat/damage.glsl`, `src/combat/plating.js` |

@@ -806,6 +806,9 @@ export function navigation(camera, canvas, room, ui, warp) {
   restart()
   return {
     restart,
+    takeCommand() {
+      moveTo(1, positions[1])
+    },
     combatView,
     aimForward() {
       // Use the shortest arc. Looking or zooming again immediately takes control.

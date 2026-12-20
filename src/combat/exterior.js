@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { orbitView } from './orbit.js'
 import { flashes } from './response.js'
 import { raider } from './raider.js'
 import { effects } from './effects.js'
@@ -43,7 +44,30 @@ function makeScene(renderer) {
   // Queue compilation during the turn without clearing or drawing the
   // player’s canvas. Unsupported drivers still compile on the first draw.
   if (renderer.extensions.has('KHR_parallel_shader_compile')) renderer.compileAsync(scene, camera)
-  return function render(eye, s, quick, flare, reduced) {
+  let orbit, generator
+  function preload(uniforms, finish) {
+    if (orbit) return
+    generator ??= orbitView(renderer, scene, uniforms)
+    do {
+      const next = generator.next()
+      if (next.done) orbit = next.value
+    } while (finish && !orbit)
+  }
+  function render(eye, s, quick, flare, reduced, wreckage) {
+    if (wreckage) {
+      const { ship, sky } = orbit
+      const inside = wreckage.parent
+      scene.add(wreckage)
+      ship.visible = sky.visible = true
+      try {
+        draw(s, eye, flare, quick, reduced)
+        renderer.render(scene, eye)
+      } finally {
+        ship.visible = sky.visible = false
+        inside.add(wreckage)
+      }
+      return
+    }
     const height = quick ? 320 : Math.min(1050, Math.max(540, Math.round(renderer.domElement.height * 0.98)))
     buffer.setSize(Math.ceil(height * aspect), height)
     camera.position.copy(eye.position)
@@ -62,14 +86,16 @@ function makeScene(renderer) {
     }
     return buffer.texture
   }
+  return { preload, render }
 }
 
-let draw
-export function prepareEncounter(renderer) {
-  draw ??= makeScene(renderer)
+let encounterScene
+export function prepareEncounter(renderer, uniforms, finish = false) {
+  encounterScene ??= makeScene(renderer)
+  if (uniforms) encounterScene.preload(uniforms, finish)
 }
 
-export function drawEncounter(renderer, camera, s, quick, reduced, flare, hud, spill) {
+export function drawEncounter(renderer, camera, s, quick, reduced, flare, hud, spill, wreckage) {
   const u = combatUniforms
   u.battleTime.value = s ? s.time : -1
   u.wounds.value = s ? s.scars.length : 0
@@ -135,5 +161,6 @@ export function drawEncounter(renderer, camera, s, quick, reduced, flare, hud, s
   // and plating legible even during a chain reaction at point blank range.
   spill.clampScalar(0, 1.26)
   prepareEncounter(renderer)
-  u.skirmish.value = draw(camera, s, quick, flare && !reduced ? 1 : 0, reduced)
+  const texture = encounterScene.render(camera, s, quick, flare && !reduced ? 1 : 0, reduced, wreckage)
+  if (texture) u.skirmish.value = texture
 }

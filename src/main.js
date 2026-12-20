@@ -3,6 +3,7 @@ import { drift } from './inertia.js'
 import { createStrain } from './strain.js'
 import { flightPass } from './flight-pass.js'
 import { drawEncounter, prepareEncounter } from './combat/exterior.js'
+import { ejection } from './combat/ejection.js'
 import { bridgeDamage } from './combat/bridge-damage.js'
 import { createWarp } from './warp.js'
 import { systems } from './course.js'
@@ -48,6 +49,7 @@ function start() {
     lastFrame = -1000,
     motion = -1000
   function size(fast = false) {
+    frame.frozen = false
     low = fast
     const limit = fast ? 238000 : software ? 1820000 : coarse ? 1780000 : 3400000
     const ratio = Math.min(devicePixelRatio || 1, 1.8, Math.sqrt(limit / (innerWidth * innerHeight)))
@@ -69,7 +71,11 @@ function start() {
   const projectedAxis = new T.Vector3()
   const focus = new T.Vector2()
   const cached = software ? flightPass(renderer, scene, camera, driveAxis) : null
-  const damage = bridgeDamage(scene, reduced)
+  const wreckage = new T.Group()
+  scene.add(wreckage)
+  const damage = bridgeDamage(wreckage, reduced)
+  const eject = ejection(reduced)
+  const glass = room.room.getObjectByName('Forward observation glass').material.uniforms
   const cull = bridgeVisibility(room.room, room.effects.hud)
   const simplify = movementDetail(room.room, software)
   const ui = controls(room.effects)
@@ -146,6 +152,39 @@ function start() {
     if (warp.running && systems[warp.destination]?.hostile) prepareEncounter(renderer)
     const battle = warp.encounter
     response(battle, reduced)
+    if (battle?.failure) {
+      // Build the hull incrementally during the finishing salvos. Only the
+      // final flight needs the exterior. Leave normal battles lightweight.
+      const outside = battle.failure.outside
+      prepareEncounter(renderer, glass, !!outside)
+      if (battle.failure.opened) {
+        const { eye, time } = eject(camera, battle, t)
+        updateSpace(time, room.effects.group.visible, warp.frame, sky, warp.view)
+        damage(battle)
+        drawEncounter(
+          renderer,
+          eye,
+          battle,
+          quick,
+          reduced,
+          room.effects.group.visible,
+          false,
+          spill.value,
+          outside ? wreckage : null,
+        )
+        if (!outside) {
+          room.room.visible = true
+          cull(eye)
+          simplify(quick)
+          updatePanels(time, battle, reduced)
+          room.effects.update(eye, reduced ? 0 : time, nav.aperture)
+          renderer.render(scene, eye)
+        }
+        audioPosition(eye, nav.aperture, battle.failure.pressure)
+        listenToBattle(battle, eye)
+        return
+      }
+    }
     const driftWeight = battle?.phase === 'retreat' ? Math.exp(1.4 * (battle.end - battle.time)) : 1
     const reuse = cached && (stationary || (quick && warp.active))
     if (nav.aperture !== lastAperture) {
@@ -255,20 +294,24 @@ function start() {
     if (document.hidden || pending || (opening.active && document.body.dataset.ready)) return
     gameTime += Math.min(0.25, dt)
     const flight = warp.tick(Math.max(0, dt))
+    const frozen = !!warp.battle.state?.failure?.settled
+    if (frozen && frame.frozen) return
     const moved =
       nav.tick(dt) || frame.wasLit !== room.effects.group.visible || frame.wasHUD !== room.effects.hud.visible
     frame.wasHUD = room.effects.hud.visible
     frame.wasLit = room.effects.group.visible
     if (moved && document.body.dataset.ready) motion = ms
     const fast =
+      !frozen &&
       software &&
       (warp.running || warp.battle.moving || ms - motion < 315) &&
       document.body.dataset.ready === '1'
     const resting = software && !reduced && !moved && ms - motion >= 315 && warm
     const interval = software ? (reduced ? 3800 : 80) : reduced ? 250 : 0
-    if (!flight && !moved && fast === low && ms - lastFrame < interval) return
+    if (!frozen && !flight && !moved && fast === low && ms - lastFrame < interval) return
     if (low !== fast) size(fast)
     render(gameTime, fast, resting)
+    frame.frozen = frozen
     lastFrame = ms
     if (!document.body.dataset.ready) {
       document.body.dataset.ready = '1'
@@ -289,6 +332,7 @@ function start() {
   })
   canvas.addEventListener('webglcontextrestored', () => {
     pending = false
+    frame.frozen = false
     warm = false
     cached?.invalidate()
     nav.projection()

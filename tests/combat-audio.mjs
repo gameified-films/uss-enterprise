@@ -90,7 +90,7 @@ try {
         for (const v of wave.getChannelData(0).subarray(a * rate, b * rate)) sum += v * v
         return Math.sqrt(sum / ((b - a) * rate))
       }
-      return [level(0.6, 1.4), level(2.2, 3.3), level(4, 4.7), level(5.7, 6.8)]
+      return [level(0.55, 0.85), level(1.05, 1.27), level(1.39, 1.54), level(2, 3)]
     }, rate)
     console.log('Impact, outflow, tail and vacuum levels', vent)
     assert(vent[0] > vent[1] && vent[1] > 0.01 && vent[1] > vent[2] && vent[2] > 0.0001 && vent[3] < 0.0001)

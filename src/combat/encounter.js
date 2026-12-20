@@ -10,7 +10,9 @@ export const reload = 5.8
 export const recharge = 10
 export const brace = 2.15
 export const jump = 5
-export const ventTime = 4.6
+// The camera crosses the pane on the same tick the cabin empties.
+export const ventTime = 1.1
+export const tumbleTime = 5
 export const chargeTime = 2.75
 export const maxScars = 10
 export const maxFaults = 8
@@ -177,6 +179,7 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
         volleys: 0,
         fractured: 0,
         opened: 0,
+        outside: 0,
         settled: 0,
         pressure: 1,
       }
@@ -539,10 +542,16 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
     t.pitch += (0.081 - t.pitch) * dt
     s.visibility = Math.min(1, s.visibility + dt)
     if (f.opened) {
-      const air = Math.max(0, 1 - (s.time - f.opened) / ventTime)
+      const age = s.time - f.opened
+      const air = Math.max(0, 1 - age / ventTime)
       f.pressure = air * air
-      if (!air) {
-        f.stage = 'vacuum'
+      if (!f.outside && age + 1e-6 >= ventTime) {
+        f.stage = 'tumbling'
+        f.pressure = 0
+        f.outside = s.time
+      }
+      if (f.outside && s.time - f.outside + 1e-6 >= tumbleTime) {
+        f.stage = 'lost'
         f.settled = s.time
       }
       return
@@ -650,8 +659,9 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
     order: crew.captain,
     delegate: crew.delegate,
     advance(seconds, input = {}) {
+      if (s.failure?.settled) return
       clock += Math.max(seconds, 0)
-      while (ticks + 1 <= clock * 60 + 0.000001) step(input)
+      while (!s.failure?.settled && ticks + 1 <= clock * 60 + 0.000001) step(input)
     },
   }
 }

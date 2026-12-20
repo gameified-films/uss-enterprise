@@ -128,7 +128,7 @@ export function audioPosition(camera, aperture = 1, pressure = 1) {
   if (!requested || document.hidden || !room) return
   const target = (camera.position.z > threshold ? 0.44 + 0.56 * aperture : 1) * pressure
   if (target !== cabinTarget) {
-    room.cabin.gain.setTargetAtTime(target, ctx.currentTime, 0.28)
+    room.cabin.gain.setTargetAtTime(target, ctx.currentTime, pressure < 1 ? 0.039 : 0.28)
     cabinTarget = target
   }
 }

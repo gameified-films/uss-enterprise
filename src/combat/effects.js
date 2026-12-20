@@ -609,6 +609,31 @@ export function effects(scene, model) {
         burst({ x: 3, y: -4.3, z: -43 }, age, e.id, 1.93, true)
       }
     }
+    if (s.failure?.outside) {
+      const age = t - s.failure.outside
+      for (const side of [-1, 1]) {
+        const inlet = { x: side * 33, y: -1.6, z: 74 }
+        glow(inlet, 19, blue, 0.32)
+        glow(inlet, 29, blue, 0.36 * flare, 3, 1.4)
+      }
+      const leak = s.failure.point
+      const hole = point(leak, 0, 0.15, -0.65)
+      const visible = ease(0.38, 0.84, age)
+      glow(hole, 6, amber, 0.66 * visible)
+      glow(hole, 12, amber, 0.26 * flare * visible, 3, 0.84)
+      // A last trail of hot pieces marks the broken bridge as it recedes.
+      for (let i = 1; i <= 54 && visible > 0; i++) {
+        const heat = rand(i)
+        const dt = age + 0.074
+        const at = point(hole, (rand(i + 12) - 0.41) * dt * 4, heat * dt * 3, -dt * (1 + rand(i + 44) * 5))
+        glow(
+          at,
+          0.18 + heat * 0.67,
+          i % 4 === 0 ? blue : amber,
+          (visible * (0.9 + 0.48 * heat)) / (1 + 0.3 * dt),
+        )
+      }
+    }
     for (const scar of s.scars) {
       const a = t - scar.born
       debris.fracture(scar, a)

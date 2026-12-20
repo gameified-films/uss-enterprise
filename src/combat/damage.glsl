@@ -21,7 +21,7 @@ vec3 fracturedGlass(vec3 space, vec3 pane, vec2 p){
   float a=(atan(c.y,c.x)/PI+1.)*24.;
   float i=floor(a), t=fract(a);
   float v=sliver(i), w=sliver(i+1.);
-  float hole=smoothstep(0.,.205,rupture.w);
+  float hole=smoothstep(0.,.115,rupture.w);
   float spread=.48+.31*smoothstep(1.35,1.72,rupture.z)+.37*hole;
   float coverage=1.-smoothstep(.02, .19, r-spread*(.38+.84*v)*smoothstep(0.,.23,rupture.z));
   // Each radial splinter has its own length and refraction. Crack edges
@@ -39,7 +39,8 @@ vec3 fracturedGlass(vec3 space, vec3 pane, vec2 p){
   float glare=pow(facet,6.)*.61+.1;
   pane=mix(pane,pane*(.48+.52*v)+frost*(glare*.32+edge*.68),coverage*(.34+.6*w));
   float rim=.345+.205*mix(v,w,t)+.045*sin(a*.785398)+.032*cos(a*.392699)+.027*abs(fract(2.*a+v)-.5);
-  float d=r-hole*rim;
+  // The first plug lets go, then a wide irregular section delaminates.
+  float d=r-hole*rim*(1.+1.42*smoothstep(.045,.32,rupture.w));
   float hot=exp(-rupture.w*1.13);
   vec3 cut=mix(frost,vec3(1.,.46,.13),hot);
   float bevel=1.-smoothstep(.009,.064,abs(d));

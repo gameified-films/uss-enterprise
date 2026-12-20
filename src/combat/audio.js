@@ -53,8 +53,8 @@ export function combatMix(ctx, destination) {
     lp.frequency.value = hz
     outside.connect(tap).connect(lp).connect(p).connect(returnGain).connect(room)
   }
-  // The listener stays aboard. The pressure is felt through the deck,
-  // while the direct sound depends on where the listener faces.
+  // While aboard, pressure travels through the deck. Direct sound depends
+  // on where the listener faces. Both fall away as the air escapes.
   let rightX = 1,
     rightZ = 0,
     earX = 0,
@@ -252,7 +252,8 @@ export function combatMix(ctx, destination) {
         // Laminated glass gives way. Overlap the wind and plume takes
         // through two narrowing filters as the bridge loses atmosphere.
         const direction = clamp((point.x - earX) * rightX * 0.52 + (point.z - earZ) * rightZ * 0.23)
-        voice('splinter', 0.53, 1.48, direction, 0.06, room)
+        voice('splinter', 0.8, 1.74, direction, 0.018, room)
+        voice('splinter', 0.47, 2.21, -direction, 0.087, room, 0)
         voice('collapse', 0.39, 0.74, -direction, 0.28, room)
         voice('vent', 0.5, 0.69, direction, 0.12, room, 2)
         for (const sign of [-1, 1]) {
@@ -262,8 +263,8 @@ export function combatMix(ctx, destination) {
           air.frequency.setValueAtTime(sign === 1 ? 3900 : 2450, when)
           air.frequency.exponentialRampToValueAtTime(sign === 1 ? 870 : 285, when + ventTime)
           air.connect(room)
-          for (let i = 0; i < 5; i++) {
-            const delay = 0.11 + i * 0.72 + random() * 0.12
+          for (let i = 0; i < 2; i++) {
+            const delay = 0.035 + i * 0.32 + random() * 0.046
             const speed = (sign === 1 ? 1.18 : 0.91) - i * 0.089
             const place = direction * (0.8 - 0.13 * i) + sign * (0.35 + 0.08 * i)
             const v = voice('vent', 1, speed, place, delay, air, sign === 1 ? 0 : 1)
@@ -310,7 +311,7 @@ export function combatMix(ctx, destination) {
   }
   function track(state, when = ctx.currentTime) {
     if (state.failure?.opened) {
-      bus.gain.setTargetAtTime(Math.sqrt(state.failure.pressure), when, 0.072)
+      bus.gain.setTargetAtTime(Math.sqrt(state.failure.pressure), when, 0.022)
     }
     if (!inbound.size) return
     for (const shot of state.incoming) {

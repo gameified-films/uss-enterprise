@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { ballistic } from './ejection.js'
 import { ease } from '../course.js'
 import { faultOrigin, ventTime } from './encounter.js'
 import { deckY, helmZ, level } from '../deck.js'
@@ -10,7 +11,7 @@ const hot = [1, 0.31, 0.041],
 const add = (p, x, y, z) => ({ x: p.x + x, y: p.y + y, z: p.z + z })
 const helm = helmZ * span
 
-// The room is a frozen batch. These two draws share its depth, including
+// The room is a frozen batch. These effects share its depth, including
 // in the cached flight pass, but never become part of the cached image.
 function live(scene, mesh, name) {
   mesh.name = name
@@ -118,31 +119,50 @@ function discharge(scene) {
 
 // Sheared strips of casing, snapped cable and short, irregular metal
 // fragments. Instance colors also carry radiant heat from fresh breaks.
-function cladding(scene) {
-  const geometry = new T.BoxGeometry(1, 1, 1)
+function cladding(scene, glass = false) {
+  const geometry = glass ? new T.OctahedronGeometry(0.56) : new T.BoxGeometry(1, 1, 1)
   const v = geometry.attributes.position
   for (let i = 0; i < v.count; i++) {
-    v.setX(i, v.getX(i) + v.getZ(i) * 0.16)
+    v.setX(i, v.getX(i) + v.getZ(i) * (glass ? 0.55 : 0.16))
+    if (glass && v.getX(i) < 0) v.setX(i, v.getX(i) * 0.63)
     v.setY(i, v.getY(i) * (v.getX(i) < 0 ? 0.92 : 1))
   }
   geometry.computeVertexNormals()
   const material = new T.ShaderMaterial({
+    transparent: glass,
+    depthWrite: !glass,
+    defines: glass ? { SHARD: 1 } : {},
     vertexShader: `
       varying vec3 col;
+      varying float opacity;
       void main(){
         vec3 n=normalize(mat3(instanceMatrix)*normal);
         float sun=max(0.,dot(n,normalize(vec3(-.3,.63,-.81))));
         col=instanceColor*(.21+.17*n.y+sun*.97)+vec3(.2,.25,.3)*pow(sun,9.);
+        opacity=1.;
+        #ifdef SHARD
+          vec3 dir=normalize(cameraPosition-instanceMatrix[3].xyz);
+          float edge=1.-abs(dot(n,dir));
+          float key=pow(max(0.,dot(n,normalize(dir+vec3(-.57,.67,-.44)))),19.);
+          float glint=.32*sun+edge*edge+.28*instanceColor.r;
+          col=vec3(.034,.14,.23)*(.5+sun)+vec3(.24,.62,.9)*glint+vec3(1.3,1.,.73)*key;
+          opacity=min(.96,.36+glint*.67+key);
+        #endif
         gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
       }`,
     fragmentShader: `
       varying vec3 col;
+      varying float opacity;
       void main(){
-        gl_FragColor=vec4(col,1.);
+        gl_FragColor=vec4(col,opacity);
         #include <colorspace_fragment>
       }`,
   })
-  const mesh = live(scene, new T.InstancedMesh(geometry, material, 512), 'Bridge wreckage')
+  const mesh = live(
+    scene,
+    new T.InstancedMesh(geometry, material, 512),
+    glass ? 'Window splinters' : 'Bridge wreckage',
+  )
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   const transform = new T.Object3D(),
     tint = new T.Color()
@@ -346,9 +366,42 @@ function outflow(f, age, put, metal, reduced) {
   }
 }
 
+// A compression wave throws the glazing inward briefly. The escaping air
+// carries it back through the torn pane, then each facet coasts and spins.
+function shatter(point, age, shards, reduced) {
+  for (let i = 1; i <= (reduced ? 95 : 390); i++) {
+    const a = i * 2.39996
+    const c = Math.cos(a),
+      d = Math.sin(a)
+    const radius = 0.95 * Math.sqrt((i * 0.32472) % 1)
+    const t = age - radius * 0.112
+    if (t < 0) continue
+    const size = 0.034 + 0.235 * ((i * 0.75131) % 1) ** 3
+    const speed = (i * 0.5893) % 1
+    // The last edge pieces peel free late enough to stay alongside
+    // the observer. A few overtake, others trail against the wreck.
+    const trailing = i % 3 === 0
+    const spread = 0.2 + 1.55 * ((i * 0.23871) % 1)
+    const flight = trailing ? Math.max(0, age - 0.81 - 0.26 * ((i * 0.38121) % 1)) : Math.max(0, t - 0.16)
+    const p = ballistic(
+      point,
+      flight * ease(0, trailing ? 0.14 : 0.36, flight),
+      trailing ? spread * c : 11 * c,
+      trailing ? spread * d : 7.2 * d,
+      trailing ? 4.2 - 8.4 * speed : 17 - 31 * speed,
+    )
+    p.x += (trailing ? 1.02 : radius) * c
+    p.y += (trailing ? 1.02 : radius) * d * 0.83
+    p.z += 0.056 + Math.sin(Math.min(Math.PI, t * 9.3)) * (trailing ? 0.13 : 0.2 + speed * 1.63)
+    const spin = (trailing ? flight : t) * (reduced ? 2 : 5 + speed * 8)
+    shards.piece(p, size, 0.023, size * (0.48 + speed), a + spin, spin * 0.65 - i, d + spin * 0.51, speed)
+  }
+}
+
 export function bridgeDamage(scene, reduced) {
   const faults = new WeakMap()
   let metal,
+    shards,
     light,
     active = false
   return (s) => {
@@ -356,6 +409,7 @@ export function bridgeDamage(scene, reduced) {
       if (active) {
         metal.finish()
         light.finish()
+        shards?.finish()
         active = false
       }
       return
@@ -367,11 +421,52 @@ export function bridgeDamage(scene, reduced) {
     const glow = (p, width, color, v) => put(p, p, width, color, v, 1)
     const vent = s.failure?.opened ? s.time - s.failure.opened : -1
     const air = s.failure?.pressure ?? 1
+    if (vent >= 0) {
+      shards ??= cladding(scene, true)
+      shatter(s.failure.point, vent, shards, reduced)
+    }
+    shards?.finish()
     if (vent >= 0 && air > 0) outflow(s.failure, vent, put, metal, reduced)
     for (const fault of s.faults) {
       if (!faults.has(fault)) faults.set(fault, buildFault(fault, reduced))
       const { source, panel, consoleHit, glass, armor, fragments, sparks, cracks } = faults.get(fault)
       const t = s.time - fault.born
+      for (const f of fragments) {
+        const a = t - f.start
+        if (a < 0) continue
+        const delay = 0.06 * (1 + Math.cos(f.speed))
+        const duration = f.width > 0.11 ? 0.86 + (0.1 * f.phase) / 6.28 : 0.43 + (0.51 * f.phase) / 6.28
+        const spread = f.width > 0.11 ? 0.21 : 1
+        const sweep = Math.max(0, (vent - delay) / duration)
+        const free = Math.max(0, vent - delay - duration)
+        const p = free
+          ? ballistic(
+              s.failure.point,
+              free,
+              spread * Math.sin(f.phase) * 6.5,
+              spread * Math.cos(f.phase) * 5.7,
+              spread * f.speed * 1.34,
+            )
+          : sweep
+            ? suction(f.at(a), s.failure.point, sweep, Math.cos(f.phase) * 0.43)
+            : f.at(a)
+        const roll = Math.max(Math.min(sweep, 1), 1 - ease(f.hit, f.settle, a))
+        const rot = f.speed * (Math.min(f.settle, a) + Math.min(sweep, 1) + free / duration)
+        const warm = Math.max(0, Math.cos(f.phase)) * Math.exp(-a * 2.9)
+        metal.piece(
+          p,
+          f.width,
+          f.thickness,
+          f.depth,
+          roll * (rot + f.phase),
+          rot * 0.57 + f.phase,
+          roll * (rot * 0.83),
+          f.shade,
+          warm,
+        )
+        if (a > f.hit && a < f.settle) glow(f.impact, 0.14, hot, warm * 1.7)
+      }
+      if (s.failure?.outside) continue
       const factor = reduced ? 0.27 : 1
       const heat = Math.exp(-t * 0.95)
       const pop = Math.exp(-t * 9) + 0.58 * Math.exp(-Math.abs(t - 0.605) * 16)
@@ -475,31 +570,6 @@ export function bridgeDamage(scene, reduced) {
           }
         }
       }
-      for (const f of fragments) {
-        const a = t - f.start
-        if (a < 0) continue
-        const sweep =
-          vent < 0 || f.width > 0.116
-            ? 0
-            : Math.max(0, (vent - (0.47 * f.phase) / 6.28) / (1.05 + f.phase * 0.28))
-        if (sweep >= 1) continue
-        const p = sweep ? suction(f.at(a), s.failure.point, sweep, Math.cos(f.phase) * 0.43) : f.at(a)
-        const roll = Math.max(sweep, 1 - ease(f.hit, f.settle, a))
-        const rot = f.speed * (Math.min(f.settle, a) + sweep)
-        const warm = Math.max(0, Math.cos(f.phase)) * Math.exp(-a * 2.9)
-        metal.piece(
-          p,
-          f.width,
-          f.thickness,
-          f.depth,
-          roll * (rot + f.phase),
-          rot * 0.57 + f.phase,
-          roll * (rot * 0.83),
-          f.shade,
-          warm,
-        )
-        if (a > f.hit && a < f.settle) glow(f.impact, 0.14, hot, warm * 1.7)
-      }
       if (t < 2)
         for (const s of sparks) {
           const a = t - s.start
@@ -540,7 +610,7 @@ export function bridgeDamage(scene, reduced) {
             0.08 + a * 0.11,
           )
           const opacity = 0.46 * ease(0, 0.38, a) * (1 - ease(1.18, 4.8, a))
-          const drift = vent < 0 ? 0 : Math.min(1, vent / (1.29 + 0.09 * i))
+          const drift = vent < 0 ? 0 : Math.min(1, vent / (0.5 + 0.033 * i))
           const front = drift ? suction(p, s.failure.point, drift, 0.19) : p
           put(
             drift ? suction(p, s.failure.point, drift * 0.76, 0.19) : p,
