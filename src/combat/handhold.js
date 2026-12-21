@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { ease } from '../course.js'
+import * as fabric from './glove.js'
 import { releaseTime } from './encounter.js'
 
 const vec = (x, y, z) => new T.Vector3(x, y, z)
@@ -9,7 +10,7 @@ const up = vec(0, 1, 0)
 // from either side. Seating fixes the player to that station's controls.
 export function findHold(eye, seated, seats, side) {
   if (seated?.seated) {
-    return { kind: 'armrest', point: vec(0.467 * side, 1.119, seated.z - 0.438), yaw: -side * 0.24, side }
+    return { kind: 'armrest', point: vec(0.45 * side, 1.115, seated.z - 0.419), yaw: -side * 0.106, side }
   }
   let nearest,
     range = 0.87
@@ -78,7 +79,7 @@ export function findHold(eye, seated, seats, side) {
 function suitSurface() {
   const geometry = new T.BufferGeometry()
   const sides = 24,
-    capacity = 192
+    capacity = 288
   const attribute = (name, size) => {
     const a = new T.BufferAttribute(new Float32Array(capacity * sides * size), size)
     a.setUsage(T.DynamicDrawUsage)
@@ -87,65 +88,11 @@ function suitSurface() {
   }
   const position = attribute('position', 3)
   const tint = attribute('color', 3)
-  const panel = attribute('panel', 1)
+  const tailor = attribute('tailor', 4)
   attribute('normal', 3)
   const indices = new Uint16Array(capacity * sides * 6)
   let built = false
-  const material = new T.ShaderMaterial({
-    vertexColors: true,
-    vertexShader: `
-      varying vec3 N, V, dye;
-      attribute float panel;
-      varying vec3 cloth;
-      varying float inset;
-      void main(){
-        vec4 p = modelMatrix * vec4(position, 1.);
-        N = mat3(modelMatrix) * normal;
-        V = cameraPosition - p.xyz;
-        dye = color;
-        cloth = position;
-        inset = panel;
-        gl_Position = projectionMatrix * viewMatrix * p;
-      }`,
-    fragmentShader: `
-      varying vec3 N, V, dye;
-      varying vec3 cloth;
-      varying float inset;
-      float stripe(float d, float r) {
-        float aa = max(.00015, fwidth(d)*.6);
-        return 1. - smoothstep(r-aa, r+aa, abs(d));
-      }
-      void main(){
-        vec3 n = normalize(N), v = normalize(V);
-        vec3 key = normalize(vec3(-.4,.9,-.3));
-        float gold = smoothstep(.21,.54,dye.r);
-        float edge = pow(1. - clamp(dot(n,v),0.,1.), 3.);
-        float sky = max(0.,dot(n,key));
-        float gloss = max(0.,dot(n,normalize(key+v)));
-        // Filter the twill at grazing angles. The thread follows the arm.
-        vec2 thread = vec2(cloth.x * 1.5 + cloth.z, cloth.z - cloth.x + cloth.y) * 1160.;
-        vec2 wave = cos(thread) * (1. - smoothstep(vec2(1.),vec2(3.1),fwidth(thread)));
-        float grain = dot(wave,vec2(.12,.085));
-        float contact = .48+.52*smoothstep(.0,.036,cloth.y + .05*smoothstep(.12,.2,cloth.z));
-        vec3 base = dye*(.44 + .74*sky + grain);
-        vec3 reflection = vec3(.52,.75,1.)*(.17*edge+.13*pow(gloss,28.));
-        vec3 fire = vec3(.93,.23,.065)*max(0.,dot(n,normalize(vec3(-.7,.1,-.8))))*(.07+.22*edge);
-        // Bound the welt and its stitches to the reinforced back panel.
-        vec2 p = vec2(abs(cloth.x),cloth.z-.061);
-        float welt = max(p.x + .32*p.y - .031,abs(p.y)-.016);
-        float line = stripe(welt,.0017);
-        float stitch = stripe(welt,.00068)*smoothstep(-.55,.04,cos((p.x+p.y)*1050.));
-        float louvers = stripe(abs(p.x-.009)-.0045,.00145) * (1.-smoothstep(.006,.01,abs(p.y)));
-        float chevron = stripe(p.y+.004-.41*p.x,.0014) * (1.-smoothstep(.014,.017,p.x));
-        float plate = inset * smoothstep(.05,.056,cloth.y);
-        base *= 1. - plate*(.76*line + .47*louvers);
-        base += plate*(vec3(.24,.29,.34)*stitch + vec3(.6,.34,.09)*chevron);
-        vec3 col = contact*(base + reflection + fire + gold*dye*.38*pow(gloss,10.));
-        gl_FragColor = vec4(col,1.);
-        #include <colorspace_fragment>
-      }`,
-  })
-  const mesh = new T.Mesh(geometry, material)
+  const mesh = new T.Mesh(geometry, fabric.gloveMaterial())
   mesh.frustumCulled = false
   let vertices = 0,
     count = 0
@@ -159,7 +106,7 @@ function suitSurface() {
   const axis = vec(),
     right = vec(),
     dorsal = vec()
-  function sweep(rows, transverse, power = 1, inset = false) {
+  function sweep(rows, transverse, power = 1, piece = fabric.leather) {
     for (let i = 0; i < rows.length; i++) {
       const [p, w, h, color] = rows[i]
       axis.subVectors(rows[Math.min(i + 1, rows.length - 1)][0], rows[Math.max(0, i - 1)][0]).normalize()
@@ -180,7 +127,7 @@ function suitSurface() {
         )
         if (built) continue
         tint.setXYZ(k, c.r, c.g, c.b)
-        panel.setX(k, inset ? 1 : 0)
+        tailor.setXYZW(k, a, b, i / (rows.length - 1), piece)
         if (!i) continue
         const next = first + ((j + 1) % sides)
         indices.set([k - sides, next - sides, k, k, next - sides, next], count)
@@ -201,51 +148,56 @@ function suitSurface() {
   return { mesh, sweep, finish }
 }
 
-const leather = 0x202b3b,
-  pad = 0x40526a,
+const leather = 0x222a36,
+  pad = 0x414e5f,
   piping = 0x66748a,
-  seam = 0x0b101c
+  seam = 0x090e18
 const gold = 0xd9a354,
   ochre = 0x946128
 const across = vec(1, 0, 0)
+const between = (a, b, t) => a.clone().lerp(b, t)
 
 function sleeve(sweep, wrist, elbow) {
   const direction = elbow.clone().sub(wrist).normalize()
-  const section = (d, w, h, color) => [wrist.clone().addScaledVector(direction, d), w, h, color]
-  // Flatten the wrist and let the sleeve broaden over the forearm.
-  const rows = [
-    [vec(0, 0.031, 0.088), 0.037, 0.021, leather],
-    section(0.001, 0.035, 0.024, leather),
-    section(0.017, 0.036, 0.026, seam),
+  const dorsal = vec().crossVectors(direction, across).normalize()
+  const section = (d, w, h, color, rise = 0) => [
+    wrist.clone().addScaledVector(direction, d).addScaledVector(dorsal, rise),
+    w,
+    h,
+    color,
   ]
-  for (let i = 0; i < 4; i++) {
-    const d = 0.019 + i * 0.008
-    rows.push(
-      section(d, 0.038, 0.028, seam),
-      section(d + 0.003, 0.039, 0.03, pad),
-      section(d + 0.006, 0.039, 0.029, leather),
-    )
-  }
-  rows.push(
-    section(0.052, 0.038, 0.029, seam),
-    section(0.055, 0.044, 0.035, seam),
-    section(0.057, 0.045, 0.036, piping),
-    section(0.06, 0.045, 0.036, leather),
-    section(0.081, 0.046, 0.037, leather),
-    section(0.083, 0.046, 0.037, seam),
-    section(0.086, 0.052, 0.044, seam),
-  )
+  // Anchor the cuff to the same wrist that flexes under the palm.
+  const rows = [
+    section(-0.017, 0.026, 0.014, seam),
+    section(-0.005, 0.0355, 0.021, leather),
+    section(0.003, 0.034, 0.023, leather),
+    section(0.006, 0.035, 0.024, pad),
+    section(0.01, 0.035, 0.023, leather),
+    section(0.013, 0.034, 0.023, seam),
+    section(0.015, 0.038, 0.026, piping),
+    section(0.018, 0.039, 0.027, leather),
+    section(0.042, 0.04, 0.029, leather),
+    section(0.044, 0.04, 0.029, pad),
+    section(0.046, 0.039, 0.028, seam),
+    section(0.05, 0.038, 0.028, leather),
+    section(0.055, 0.037, 0.027, seam),
+    section(0.058, 0.044, 0.034, seam),
+    section(0.06, 0.045, 0.035, pad),
+    section(0.063, 0.045, 0.035, leather),
+    section(0.084, 0.047, 0.038, leather),
+    section(0.086, 0.048, 0.04, seam),
+  ]
   for (const start of [0.096, 0.125, 0.154]) {
-    const w = 0.054 + (start - 0.096) * 0.11
+    const w = 0.05 + (start - 0.096) * 0.132
     for (const [offset, lip, dye] of [
       [-0.004, 0, leather],
       [0, 0, seam],
       [0.001, 0.001, ochre],
       [0.003, 0.0015, 0xffdb8c],
       [0.005, 0.0015, gold],
-      [0.012, 0.0015, gold],
-      [0.014, 0.001, ochre],
-      [0.015, 0, seam],
+      [0.011, 0.0015, gold],
+      [0.013, 0.001, ochre],
+      [0.014, 0, seam],
     ])
       rows.push(section(start + offset, w + lip, w - 0.007 + lip, dye))
   }
@@ -256,114 +208,195 @@ function sleeve(sweep, wrist, elbow) {
     rows.push(section(d, w, w - 0.006, ochre), section(d + 0.012, w + 0.004, w, 0xc28a31))
   }
   rows.push(section(0.77, 0.079, 0.071, ochre))
-  sweep(rows, across, 0.93)
-}
-
-// The palm and fingers are laid out from fingertips to forearm (+Z).
-// Mirroring the joint centres keeps the same winding for either hand.
-function glove(sweep, side, age, reach, loose, strain) {
-  const row = (z, y, w, h, color, x = 0) => [vec(side * x, y, z), w, h, color]
+  sweep(rows, across, 0.93, fabric.cuff)
   sweep(
     [
-      row(0.004, 0.027, 0.032, 0.001, seam),
-      row(0.012, 0.028, 0.045, 0.015, leather),
-      row(0.027, 0.029, 0.05, 0.019, leather),
-      row(0.053, 0.03, 0.049, 0.022, leather, -0.002),
-      row(0.076, 0.032, 0.047, 0.023, leather, -0.004),
-      row(0.097, 0.033, 0.039, 0.024, seam),
-      row(0.111, 0.034, 0.035, 0.022, leather),
-      row(0.12, 0.034, 0.029, 0.001, seam),
-    ],
-    across,
-    0.78,
-  )
-  // A stitched reinforcement across the metacarpals and a flexible wrist.
-  sweep(
-    [
-      row(0.032, 0.046, 0.034, 0.001, seam),
-      row(0.04, 0.046, 0.044, 0.009, seam),
-      row(0.044, 0.047, 0.043, 0.011, piping),
-      row(0.047, 0.048, 0.041, 0.011, pad),
-      row(0.069, 0.052, 0.036, 0.011, leather),
-      row(0.082, 0.05, 0.027, 0.008, pad),
-      row(0.085, 0.049, 0.026, 0.008, piping),
-      row(0.088, 0.049, 0.024, 0.004, seam),
+      section(0.01, 0.021, 0.001, seam, 0.02),
+      section(0.013, 0.027, 0.004, pad, 0.022),
+      section(0.016, 0.028, 0.005, leather, 0.024),
+      section(0.031, 0.028, 0.006, leather, 0.025),
+      section(0.044, 0.028, 0.005, leather, 0.026),
+      section(0.047, 0.027, 0.004, pad, 0.025),
+      section(0.049, 0.022, 0.001, seam, 0.022),
     ],
     across,
     0.52,
-    true,
+    fabric.strap,
+  )
+}
+
+// The palm and fingers point toward -Z. Mirror the joint centres, keeping
+// the same winding for either hand. Bend the wrist without moving the grip.
+function glove(sweep, side, age, reach, strain, wrist, armrest) {
+  const row = (z, y, w, h, color, x = 0) => [
+    vec(side * x, y + (wrist.y - 0.036) * ease(0.035, 0.105, z), z),
+    w,
+    h,
+    color,
+  ]
+  sweep(
+    [
+      row(0.004, 0.022, 0.027, 0.002, seam),
+      row(0.011, 0.024, 0.04, 0.013, leather),
+      row(0.021, 0.025, 0.047, 0.018, leather),
+      row(0.035, 0.026, 0.05, 0.021, leather),
+      row(0.051, 0.027, 0.049, 0.022, leather, -0.002),
+      row(0.071, 0.029, 0.046, 0.023, leather, -0.005),
+      row(0.085, 0.032, 0.041, 0.023, leather, -0.004),
+      row(0.097, 0.035, 0.039, 0.024, leather, -0.002),
+      row(0.101, 0.035, 0.039, 0.025, leather, -0.002),
+      row(0.104, 0.036, 0.038, 0.025, leather),
+      row(0.109, 0.036, 0.036, 0.024, leather),
+      row(0.116, 0.036, 0.034, 0.021, seam),
+      row(0.12, 0.036, 0.019, 0.001, seam),
+    ],
+    across,
+    0.83,
+  )
+  sweep(
+    [
+      row(0.033, 0.042, 0.033, 0.002, seam),
+      row(0.039, 0.044, 0.044, 0.007, seam),
+      row(0.043, 0.044, 0.044, 0.01, pad),
+      row(0.048, 0.045, 0.041, 0.011, pad),
+      row(0.064, 0.047, 0.037, 0.011, pad),
+      row(0.079, 0.049, 0.033, 0.01, pad),
+      row(0.088, 0.05, 0.029, 0.009, pad),
+      row(0.091, 0.05, 0.027, 0.008, leather),
+      row(0.094, 0.05, 0.024, 0.005, seam),
+    ],
+    across,
+    0.62,
+    fabric.back,
   )
   for (let i = 0; i < 4; i++) {
-    const digit = i - 1.5
-    const x = side * digit * 0.024
-    const open = 1 - reach + ease(releaseTime - 0.065 - i * 0.04, releaseTime + 0.102 - i * 0.023, age)
-    const length = [0.98, 1.04, 0.98, 0.81][i]
-    const w = [0.0124, 0.0128, 0.012, 0.0108][i]
-    const root = vec(x, 0.033 - Math.abs(digit) * 0.002, 0.021 + [0, -0.003, 0.001, 0.009][i])
-    const splay = side * digit * (0.024 + 0.128 * open)
-    function joint(from, distance, angle, lifted) {
-      const a = T.MathUtils.lerp(angle + strain * 0.06, lifted, open)
+    const x = side * [-0.034, -0.0105, 0.0128, 0.034][i]
+    const slip = releaseTime - [0.058, 0.068, 0.115, 0.19][i]
+    const open = 1 - reach + ease(slip, slip + 0.174, age)
+    const length = [0.99, 1.07, 1.01, 0.84][i]
+    const w = [0.0118, 0.0121, 0.0113, 0.0099][i]
+    const root = vec(x, [0.027, 0.03, 0.028, 0.024][i], [0.019, 0.016, 0.02, 0.026][i])
+    const splay = side * (i - 1.5) * (0.018 + 0.167 * open)
+    // The last joints uncurl a little behind the first one. Segment
+    // lengths are constant, including the final reflex after letting go.
+    function joint(from, distance, bent, lifted, lag) {
+      const a = T.MathUtils.lerp(bent + strain * 0.039, lifted, open ** lag)
       return vec(splay, -Math.sin(a), -Math.cos(a))
         .normalize()
         .multiplyScalar(distance * length)
         .add(from)
     }
-    const pip = joint(root, 0.043, 0.2, -0.27)
-    const dip = joint(pip, 0.027, 1.28, -0.17)
-    const tip = joint(dip, 0.021, 2.21, 0.12)
-    const between = (a, b, t) => a.clone().lerp(b, t)
-    const behind = root.clone().add(vec(-x * 0.19, 0.004, 0.026))
+    const pip = joint(root, 0.043, 0.265, -0.25 + 0.087 * Math.sin(2 * i), 0.85)
+    const dip = joint(pip, 0.027, 1.36, -0.06 + 0.055 * i, 1.25)
+    const tip = joint(dip, 0.021, 2.19, 0.21 + 0.075 * i, 1.62)
+    const behind = root.clone().add(vec(-x * 0.18, 0.003, 0.026))
+    const jointRow = (p, width, height, color = leather) => [p, width * w, height * w, color]
     sweep(
       [
-        [tip, 0.0001, 0.0001, seam],
-        [between(tip, dip, 0.15), w * 0.65, w * 0.64, leather],
-        [between(tip, dip, 0.45), w * 0.86, w * 0.82, leather],
-        [between(tip, dip, 0.88), w * 0.81, w * 0.81, seam],
-        [dip, w * 0.86, w * 0.88, pad],
-        [between(dip, pip, 0.22), w * 0.85, w * 0.86, leather],
-        [between(dip, pip, 0.74), w * 0.88, w * 0.84, leather],
-        [between(dip, pip, 0.86), w * 0.85, w * 0.85, seam],
-        [pip, w * 0.96, w, pad],
-        [between(pip, root, 0.12), w * 0.91, w * 0.95, seam],
-        [between(pip, root, 0.21), w * 0.92, w * 0.96, leather],
-        [between(pip, root, 0.63), w, w * 1.06, leather],
-        [root, w * 1.03, w * 1.17, seam],
-        [behind, w, w, leather],
+        jointRow(tip, 0.02, 0.02, seam),
+        jointRow(between(tip, dip, 0.085), 0.46, 0.41),
+        jointRow(between(tip, dip, 0.24), 0.73, 0.68),
+        jointRow(between(tip, dip, 0.51), 0.84, 0.78),
+        jointRow(between(tip, dip, 0.79), 0.81, 0.78),
+        jointRow(between(tip, dip, 0.92), 0.8, 0.76, seam),
+        jointRow(dip, 0.86, 0.86, pad),
+        jointRow(between(dip, pip, 0.13), 0.88, 0.85),
+        jointRow(between(dip, pip, 0.29), 0.84, 0.81),
+        jointRow(between(dip, pip, 0.65), 0.87, 0.83),
+        jointRow(between(dip, pip, 0.77), 0.86, 0.81, seam),
+        jointRow(between(dip, pip, 0.9), 0.92, 0.9),
+        jointRow(pip, 0.97, 0.99, pad),
+        jointRow(between(pip, root, 0.11), 0.97, 0.97),
+        jointRow(between(pip, root, 0.16), 0.91, 0.93, seam),
+        jointRow(between(pip, root, 0.23), 0.91, 0.93),
+        jointRow(between(pip, root, 0.55), 0.95, 1),
+        jointRow(between(pip, root, 0.76), 1, 1.06),
+        jointRow(root, 1.06, 1.22),
+        jointRow(behind, 1.16, 1.18),
       ],
       across,
-      0.84,
+      0.91,
+      fabric.digit,
     )
-    const top = (u, h) => between(pip, root, u).addScaledVector(up, h)
+    const top = (u, h) => between(pip, root, u).addScaledVector(up, h * w)
+    const cap = (u, h) => between(root, behind, u).addScaledVector(up, h * w)
     sweep(
       [
-        [top(0.13, w * 0.85), w * 0.54, 0.001, seam],
-        [top(0.22, w * 0.93), w * 0.74, 0.003, pad],
-        [top(0.62, w), w * 0.76, 0.003, pad],
-        [top(0.7, w), w * 0.74, 0.002, seam],
-        [top(0.78, w), w * 0.74, 0.003, leather],
-        [top(0.91, w * 1.12), w * 0.88, 0.006, pad],
-        [root.clone().add(vec(0, 0.016, 0.004)), w * 0.9, 0.007, piping],
-        [behind.clone().add(vec(0, 0.016, -0.009)), w * 0.84, 0.005, pad],
-        [behind.clone().add(vec(0, 0.014, -0.004)), w * 0.67, 0.002, seam],
+        jointRow(top(0.15, 0.69), 0.48, 0.12, seam),
+        jointRow(top(0.22, 0.79), 0.71, 0.31, pad),
+        jointRow(top(0.45, 0.88), 0.73, 0.35, pad),
+        jointRow(top(0.58, 0.92), 0.7, 0.29, leather),
+        jointRow(top(0.66, 0.85), 0.61, 0.18, seam),
+        jointRow(top(0.72, 0.99), 0.7, 0.32, leather),
+        jointRow(top(0.85, 1.13), 0.89, 0.47, pad),
+        jointRow(cap(0, 1.24), 0.94, 0.57, piping),
+        jointRow(cap(0.26, 1.18), 0.92, 0.58, pad),
+        jointRow(cap(0.55, 1.15), 0.85, 0.47, pad),
+        jointRow(cap(0.79, 1.09), 0.68, 0.32, leather),
+        jointRow(cap(0.92, 0.94), 0.56, 0.18, seam),
       ],
       across,
-      0.62,
+      0.69,
+      fabric.guard,
     )
   }
-  const thumb = 1 - reach + loose
+  // Oppose the fingers with the thumb. Wrap the inside of the armrest
+  // or brace against the wider top of a console or rail.
+  const open = 1 - reach + ease(releaseTime - 0.04, releaseTime + 0.176, age)
+  const heel = vec(-side * 0.027, 0.028, 0.084)
+  const joint = (p, length, closed, spread) =>
+    p.clone().addScaledVector(closed.lerp(spread, open).normalize(), length)
+  const base = joint(heel, 0.038, vec(-side * 0.82, -0.1, -0.57), vec(-side * 0.96, -0.05, -0.28))
+  const mid = joint(
+    base,
+    0.034,
+    vec(-side * (armrest ? 0.82 : 0.48), -0.12, -0.74),
+    vec(-side * 0.86, 0.25, -0.53),
+  )
+  const tip = joint(
+    mid,
+    0.031,
+    armrest ? vec(-side * 0.31, -0.94, -0.16) : vec(side * 0.25, -0.19, -0.97),
+    vec(-side * 0.64, 0.24, -0.74),
+  )
+  // A web between the thumb and the index knuckle closes the palm
+  // when the thumb opposes the fingers and spreads as it rolls out.
   sweep(
     [
-      row(-0.008, 0.002 + 0.046 * thumb, 0.001, 0.001, seam, -0.063 - 0.045 * thumb),
-      row(0, 0.007 + 0.045 * thumb, 0.012, 0.012, pad, -0.067 - 0.041 * thumb),
-      row(0.014, 0.017 + 0.04 * thumb, 0.015, 0.014, leather, -0.071 - 0.032 * thumb),
-      row(0.025, 0.023 + 0.033 * thumb, 0.014, 0.014, seam, -0.071 - 0.027 * thumb),
-      row(0.031, 0.026 + 0.03 * thumb, 0.016, 0.016, pad, -0.07 - 0.023 * thumb),
-      row(0.045, 0.026 + 0.02 * thumb, 0.016, 0.016, leather, -0.066 - 0.018 * thumb),
-      row(0.061, 0.026 + 0.012 * thumb, 0.02, 0.02, leather, -0.055 - 0.012 * thumb),
-      row(0.082, 0.028, 0.02, 0.02, leather, -0.039),
-      row(0.1, 0.032, 0.012, 0.014, leather, -0.023),
+      row(0.023, 0.018, 0.006, 0.002, seam, -0.036),
+      row(0.036, 0.02, 0.016, 0.013, leather, -0.039),
+      row(0.049, 0.023, 0.019, 0.018, leather, -0.04 - 0.005 * open),
+      row(0.059, 0.025, 0.019, 0.019, leather, -0.044 - 0.004 * open),
+      row(0.075, 0.025, 0.02, 0.02, leather, -0.036 - 0.004 * open),
+      row(0.093, 0.029, 0.017, 0.017, leather, -0.026),
+      row(0.104, 0.032, 0.009, 0.006, leather, -0.019),
     ],
     across,
+  )
+  // Orient the seam up the outside of the thumb, not across the palm.
+  const transverse = vec(0.78, -0.53 * side, -0.46 * side).normalize()
+  sweep(
+    [
+      [tip, 0.0004, 0.0004, seam],
+      [between(tip, mid, 0.074), 0.008, 0.007, leather],
+      [between(tip, mid, 0.22), 0.012, 0.011, leather],
+      [between(tip, mid, 0.41), 0.013, 0.012, pad],
+      [between(tip, mid, 0.71), 0.0125, 0.012, leather],
+      [between(tip, mid, 0.86), 0.012, 0.0115, seam],
+      [mid, 0.014, 0.014, pad],
+      [between(mid, base, 0.14), 0.014, 0.013, pad],
+      [between(mid, base, 0.27), 0.013, 0.013, seam],
+      [between(mid, base, 0.4), 0.014, 0.014, leather],
+      [between(mid, base, 0.8), 0.016, 0.015, leather],
+      [base, 0.018, 0.016, leather],
+      [between(base, heel, 0.21), 0.019, 0.018, leather],
+      [between(base, heel, 0.63), 0.022, 0.021, leather],
+      [heel, 0.02, 0.021, leather],
+      [between(heel, wrist, 0.66), 0.01, 0.013, seam],
+    ],
+    transverse,
+    0.92,
+    fabric.digit,
   )
 }
 
@@ -372,27 +405,30 @@ export function makeGlove() {
   group.name = 'Emergency handhold'
   const { mesh, sweep, finish } = suitSurface()
   group.add(mesh)
-  return ({ point, yaw, side }, eye, age) => {
+  return ({ point, yaw, side, kind }, eye, age) => {
     const reach = ease(0.075, 0.36, age)
     const loose = ease(releaseTime - 0.055, releaseTime + 0.34, age)
     const strain = ease(0.39, 1.32, age)
     const drop = ease(releaseTime + 0.135, releaseTime + 0.34, age)
-    group.rotation.y = yaw
+    group.rotation.set(0.18 * loose, yaw, -side * loose * 0.42, 'YXZ')
     group.position.copy(point)
     const approach = eye.position.clone().sub(point).applyAxisAngle(up, -yaw)
     const offset = vec(
       side * (0.0012 * strain * Math.sin(41 * age) + 0.08 * drop),
       0.106 * (1 - reach + loose) - 0.23 * drop,
-      0.17 * (1 - reach) - 0.007 * strain - 0.18 * loose,
+      0.17 * (1 - reach) - 0.004 * strain - 0.18 * loose,
     )
     group.position.add(offset.applyAxisAngle(up, yaw))
-    const wrist = vec(0, 0.034 + 0.006 * strain, 0.107)
+    const armrest = kind === 'armrest'
+    // Only the captain's right armrest has a raised rotary control.
+    const lift = armrest && side > 0 ? 0.026 : 0
+    const wrist = vec(0, 0.036 + (lift + strain * 0.007) * (1 - loose), 0.107)
     const elbow = vec(
       approach.x * 0.58 + side * 0.267,
-      (0.013 + 0.022 * strain) * Math.min(1, approach.z * 2),
+      (0.045 + 0.022 * strain) * Math.min(1, approach.z * 2),
       Math.max(0.43, approach.z + 0.14),
     )
-    glove(sweep, side, age, reach, loose, strain)
+    glove(sweep, side, age, reach, strain, wrist, armrest)
     sleeve(sweep, wrist, elbow)
     finish()
     return group

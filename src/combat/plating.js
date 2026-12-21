@@ -19,25 +19,29 @@ void breakPlating(vec2 hit, inout vec3 paint, inout float coverage){
   if(wounds==0 || coverage<=0.)return;
   float closest=9.;
   float age=0.;
-  float atRim=0.;
+  float rimCut=9.;
   for(int i=0;i<MAX_SCARS;i++){
     if(i>=wounds)break;
     vec4 scar=scars[i];
-    vec2 axial=normalize(scar.xy);
     vec2 delta=hit-scar.xy;
+    if(dot(delta,delta)>1024.*scar.z*scar.z)continue;
+    vec2 axial=normalize(scar.xy);
     vec2 local=vec2(dot(delta,vec2(-axial.y,axial.x)),dot(delta,axial));
     float radius=length(scar.xy);
     float rim=smoothstep(56.,62.,radius);
     vec2 section=local*vec2(.203,mix(.099,.064,rim))/scar.z;
     float d=mix(length(section),max(abs(section.x),abs(section.y)),.29);
-    if(d<closest){closest=d;age=scar.w;atRim=rim;}
+    if(d<closest){closest=d;age=scar.w;}
+    // Adjacent interior damage must never put plating back over open space.
+    if(rim>0.)rimCut=min(rimCut,d+.15*(1.-rim));
   }
   if(closest>2.)return;
   vec2 cell=floor(hit*vec2(3.8,1.65));
   vec3 charred=fog(hit*1.21).rgb;
   vec2 distortion=(charred.gb-.5)*1.43;
   float metal=.38*fog(cell).r+.62*fog(hit*vec2(5.31,2.21)+distortion).g;
-  float cut=closest-.29*(metal-.5)-.36*(charred.g-.5)-.11*charred.b;
+  float outline=.29*(metal-.5)+.36*(charred.g-.5)+.11*charred.b;
+  float cut=closest-outline;
   float heat=.21+.79*exp(-age*.57);
   float flicker=.76+.24*sin(8.*battleTime+.6*hit.x+charred.r*3.);
   float edge=exp(-abs(cut-.76)*10.);
@@ -55,9 +59,8 @@ void breakPlating(vec2 hit, inout vec3 paint, inout float coverage){
   // Only a missing rim exposes sky straight through to space. Interior
   // punctures look down through carbonized framework to a lower deck.
   float hole=1.-smoothstep(.47,.62,cut);
-  float deep=hole*(1.-atRim);
-  paint=mix(paint,vec3(.014,.018,.033)+deck*vec3(.2,.25,.34),deep);
-  coverage*=1.-hole*atRim;
+  paint=mix(paint,vec3(.014,.018,.033)+deck*vec3(.2,.25,.34),hole);
+  coverage*=smoothstep(.47,.62,rimCut-outline);
 }
 `
 

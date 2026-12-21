@@ -18,7 +18,6 @@ export const crossDelay = 10 / 60
 export const releaseTime = 1.55
 export const tumbleTime = 8.5
 export const chargeTime = 2.75
-export const maxScars = 10
 export const maxFaults = 8
 export const limits = { left: -56, right: 56, ahead: 62, astern: -45 }
 export const warbirdScale = { x: 1.7, y: 1.86, z: 1.64 }
@@ -82,6 +81,11 @@ const bombardment = [
   [7.93, 1, 1.07, 48, -6],
   [8.24, 0, 1.23, -26, -19],
 ]
+
+// The hull never regenerates. At most eight direct hits deplete 100 HP,
+// with up to two wing shots in flight. Reserve both barrels of every
+// finishing pass and the full exterior barrage, including engine shots.
+export const maxScars = Math.ceil(100 / 13) + 2 + 2 * finishingSalvos.length + bombardment.length
 
 // A salvo leaves its last known intercept when the green flash appears.
 // Lateral movement after that flash can slip the entire salvo.
@@ -532,7 +536,6 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
       s.breaches++
       emit('breach', p, { heavy, shot })
       if (!shot.bridge) {
-        if (s.scars.length === maxScars) s.scars.shift()
         s.scars.push({ ...p, scale, born: s.time })
         const x = p.x + (p.x > 0 ? -3 : 3)
         const z = p.z + 4.6
@@ -598,7 +601,6 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
         if (!f.nacelle) f.nacelle = { side: Math.sign(point.x), hit: s.time, severed: 0 }
         else f.nacelle.severed = s.time
       } else {
-        if (s.scars.length === maxScars) s.scars.shift()
         s.scars.push({ ...point, scale: heavy ? 1.65 : 1.04, born: s.time })
       }
       s.events.push({ id: ++id, kind: 'bombard', shot, point, heavy, born: s.time })

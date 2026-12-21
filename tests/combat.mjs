@@ -79,7 +79,10 @@ try {
         const renderScene = renderer.render
         const background = tour.scene.background
         renderer.render = function (scene, camera) {
-          if (!this.getRenderTarget()) passes.push({ scene, camera, clear: this.autoClear })
+          if (!this.getRenderTarget()) {
+            const hand = scene.getObjectByName('Emergency handhold')
+            passes.push({ scene, camera, clear: this.autoClear, hand })
+          }
           return renderScene.call(this, scene, camera)
         }
         try {
@@ -94,6 +97,9 @@ try {
             throw Error('Missing shared hull or stale cabin background')
           if (s.failure.outside ? cabin : !cabin || cabin.camera !== hull.camera || cabin.clear)
             throw Error('Camera or depth changed at the window')
+          const age = s.time - s.failure.opened
+          if (age > 1 && age < 1.7 && warp.active && !cabin?.hand?.children[0]?.geometry.attributes.tailor)
+            throw Error('Missing articulated glove at the captain’s chair')
         }
         const pixels = new Uint8Array(4 * 24 * 24)
         gl.readPixels(
@@ -477,6 +483,10 @@ try {
       assert.deepEqual(await state(), paused)
       await key('Escape')
     }
+    await step(leak.failure.opened + 1.2 - (await state()).time)
+    await draw('grip')
+    await step(leak.failure.opened + 1.62 - (await state()).time)
+    await draw('slip')
     // Inspect the last tick in the room and the first tick in vacuum.
     // Both must render the real shell with the same camera.
     const venting = await state()
@@ -523,6 +533,8 @@ try {
     await step(0.05)
     const lost = await state()
     assert.equal(lost.failure.stage, 'lost')
+    assert.deepEqual(lost.scars.slice(0, outside.scars.length), outside.scars)
+    assert.equal(lost.scars.length, outside.scars.length + 13)
     assert(await ui('#killed'))
     assert.equal(await page.textContent('#lossTitle'), 'Killed in action')
     assert((await ui('#restartBattle')) && (await ui('#lossMenu')))

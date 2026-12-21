@@ -3,6 +3,7 @@ import { drift } from './inertia.js'
 import { createStrain } from './strain.js'
 import { flightPass } from './flight-pass.js'
 import { drawEncounter, prepareEncounter } from './combat/exterior.js'
+import { gripShadow } from './optics.js'
 import { ejection } from './combat/ejection.js'
 import { bridgeDamage } from './combat/bridge-damage.js'
 import { createWarp } from './warp.js'
@@ -182,7 +183,10 @@ function start() {
           const hud = room.effects.hud
           const showHUD = hud.visible
           hud.visible = false
-          if (hand) scene.add(hand)
+          if (hand) {
+            scene.add(hand)
+            gripShadow(hand)
+          }
           // Keep the ship and its depth under the shattered pane. The same
           // camera renders the cabin until it crosses into open space.
           const background = scene.background
@@ -198,7 +202,10 @@ function start() {
             scene.background = background
             backing.visible = showBacking
             hud.visible = showHUD
-            if (hand) scene.remove(hand)
+            if (hand) {
+              gripShadow(null)
+              scene.remove(hand)
+            }
           }
         }
         audioPosition(eye, nav.aperture, battle.failure.pressure)

@@ -3,6 +3,33 @@ import { breaker, damageLights, puncture, scorched } from './combat/response.js'
 import { alertLamps } from './combat/exterior.js'
 import * as T from 'three'
 
+// Project the glove onto the actual chair, desk or rail, including its
+// curved lip and lit controls. The transform is only active for the grab.
+const contact = { value: new T.Matrix4() }
+const gripping = { value: false }
+export function gripShadow(hand) {
+  gripping.value = !!hand
+  if (hand) {
+    hand.updateMatrix()
+    contact.value.copy(hand.matrix).invert()
+  }
+}
+const handShadow = /* glsl */ `
+  uniform mat4 contact;
+  uniform bool gripping;
+  float visibilityUnderHand(vec3 world) {
+    vec3 p=(contact*vec4(world,1.)).xyz;
+    if(abs(p.x)>.14 || abs(p.y)>.12 || abs(p.z)>.34)return 1.;
+    float lift=smoothstep(.006,.09,-p.y);
+    vec2 palm=(p.xz-vec2(0.,.043))/vec2(.062,.086);
+    float under=dot(palm,palm);
+    vec2 arm=(p.xz-vec2(0.,.129))/vec2(.057,.09);
+    under=min(under,dot(arm,arm)+.26);
+    float penumbra=1.+lift;
+    return 1.-(1.-lift)*(.53*(1.-smoothstep(.3,1.1*penumbra,under))+.25*exp(-under*.85));
+  }
+`
+
 // Glossy surfaces sample six rendered views of this bridge, projected back
 // onto a cylindrical room. The camera can move without re-rendering mirrors.
 const vertexShader = /* glsl */ `
@@ -26,6 +53,7 @@ const fragmentShader = /* glsl */ `
   uniform samplerCube probe;
   uniform float span, alertLamps;
   ${scorched}
+  ${handShadow}
   uniform sampler2D tex;
   uniform vec3 albedo, emit, spill, breaker;
   uniform float rough, metalFactor, alpha, floorType;
@@ -139,6 +167,7 @@ const fragmentShader = /* glsl */ `
       color+=spill*(base*wash+.42*reflected+.081*fresnel)/(1.+.018*dot(windowLight,windowLight));
     }
     if(faults>0)color=damagedFinish(color,vP);
+    if(gripping)color*=visibilityUnderHand(vP);
     gl_FragColor=vec4(color,alpha);
     #include <colorspace_fragment>
   }
@@ -148,6 +177,7 @@ let probe, white
 // Deck tiles, light strips and the ceiling diffuser are self-lit. Let
 // their circuits darken with the blast and leave soot on the glass.
 function damageLamp(shader) {
+  Object.assign(shader.uniforms, { contact, gripping })
   shader.uniforms.consoleHit = damageLights.consoleHit
   shader.uniforms.consoleGlow = damageLights.consoleGlow
   shader.vertexShader =
@@ -159,6 +189,7 @@ function damageLamp(shader) {
   shader.fragmentShader =
     'varying vec3 lampPoint;\n' +
     puncture +
+    handShadow +
     shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       `if(consoleHit.w>=0.){
@@ -166,6 +197,7 @@ function damageLamp(shader) {
         outgoingLight*=mix(vec3(1.),vec3(.27,.16,.116),dim);
         outgoingLight=tornConsole(outgoingLight,lampPoint);
       }
+      if(gripping)outgoingLight*=visibilityUnderHand(lampPoint);
       #include <opaque_fragment>`,
     )
 }
@@ -207,6 +239,8 @@ export function applyFinishes(root, size = 1) {
           spill,
           alertLamps,
           ...damageLights,
+          contact,
+          gripping,
           breaker,
           probe: { value: probe },
           span: { value: size },

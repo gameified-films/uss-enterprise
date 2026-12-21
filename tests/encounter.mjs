@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { injury } from '../src/combat/injury.js'
-import { ejection, turnTime } from '../src/combat/ejection.js'
+import { ejection, turnLead, turnTime } from '../src/combat/ejection.js'
 import { damageLights, response } from '../src/combat/response.js'
 import { driftNacelle } from '../src/combat/nacelle.js'
 import { commandDeck } from '../src/combat/command-deck.js'
@@ -119,6 +119,7 @@ fresh.advance(90)
 assert.equal(s.phase, 'defeat')
 assert.equal(s.hull, 0)
 assert(s.scars.length > 1 && s.scars.length <= maxScars)
+assert.deepEqual(s.scars[0], scar, 'The first hull hit must survive the entire bombardment')
 assert(s.events.some((e) => e.kind === 'bombard'))
 fresh.order('escape')
 fresh.order('boost')
@@ -180,6 +181,7 @@ for (const seed of [0.3, 0.5, 0.85, 0]) {
   assert.equal(ventTime, 2.7)
   assert.equal(tumbleTime, 8.5)
   const atGlass = ship.breaches
+  const atExit = structuredClone(ship.scars)
   loss.advance(f.outside + 3 - ship.time)
   assert(f.nacelle.hit > f.outside)
   assert.equal(f.nacelle.severed, 0)
@@ -197,7 +199,10 @@ for (const seed of [0.3, 0.5, 0.85, 0]) {
   assert(f.nacelle.severed > f.nacelle.hit)
   assert(f.settled - f.nacelle.severed > 3)
   assert(!events.some((e) => e.born >= f.outside))
-  assert(ship.scars.every((scar) => scar.born > f.outside))
+  assert.deepEqual(ship.scars.slice(0, atExit.length), atExit)
+  assert.equal(ship.scars.length, atExit.length + 13) // two of the fifteen hit the nacelle
+  assert(ship.scars.length <= maxScars)
+  assert(ship.scars.slice(atExit.length).every((scar) => scar.born > f.outside))
   const still = structuredClone(ship)
   loss.advance(10, { fire: true, x: 1 })
   assert.deepEqual(ship, still)
@@ -208,6 +213,7 @@ for (const seed of [0.3, 0.5, 0.85, 0]) {
   const batched = encounter(seed)
   batched.advance(ship.time)
   assert.deepEqual(batched.state.failure, f)
+  assert.deepEqual(batched.state.scars, ship.scars)
 }
 
 // The pane must remain separate from the opaque shell so discarding
@@ -253,29 +259,34 @@ for (const seed of [0.3, 0.85]) {
         angle = 0,
         sweep = 0,
         distance = 0
-      let lastSpeed = 0
-      const seam = path(camera, { time: f.outside, failure: { ...f, outside: 0 } }, f.outside).eye
+      let lastSpeed
+      const cabin = { ...f, outside: 0 }
+      const seam = path(camera, { time: f.outside, failure: cabin }, f.outside).eye
       const exit = seam.quaternion.clone()
       const exitFov = seam.fov
-      for (let i = 0; i <= 510; i++) {
+      const lead = Math.round(turnLead * 60)
+      for (let i = reduced ? 0 : -lead; i <= 510; i++) {
         const time = f.outside + i / 60
-        const { eye } = path(camera, { time, failure: f }, time)
+        const { eye } = path(camera, { time, failure: i < 0 ? cabin : f }, time)
         const target = new T.Vector3().project(eye)
         if (!i && !reduced) {
           assert(eye.quaternion.angleTo(exit) < 1e-6)
           assert(Math.abs(eye.fov - exitFov) < 1e-6)
-          assert(eye.getWorldDirection(new T.Vector3()).z < -0.97)
+          const dir = eye.getWorldDirection(new T.Vector3())
+          const bearing = Math.atan2(side * dir.x, -dir.z)
+          assert(bearing > 0.21 && bearing < 0.32, 'Turn slightly before clearing the pane')
         }
         if (reduced || i >= turnTime * 60)
           assert(Math.abs(target.x) < 0.24 && Math.abs(target.y) < 0.42 && Math.abs(target.z) < 1)
         // Keep the bridge in view by the first exterior impact, even in portrait.
         if (i === 54) assert(Math.abs(target.x) < 0.28 && Math.abs(target.y) < 0.42 && Math.abs(target.z) < 1)
-        if (!reduced && i === turnTime * 30) assert(eye.getWorldDirection(new T.Vector3()).x * side > 0.9)
+        if (!reduced && i === (turnTime * 60 - lead) / 2) assert(eye.getWorldDirection(new T.Vector3()).x * side > 0.9)
         if (previous) {
           const delta = previous.angleTo(eye.quaternion)
           if (!reduced && i <= turnTime * 60) {
-            assert(delta < 0.074 && Math.abs(delta - lastSpeed) < 0.006)
-            if (i === 1) assert(delta < 0.0003)
+            assert(delta < 0.058)
+            if (lastSpeed !== undefined) assert(Math.abs(delta - lastSpeed) < 0.0045)
+            if (i === 0 || i === 1) assert(delta > 0.032, 'No stop or restart at the glass')
             if (i === turnTime * 60) assert(delta < 0.0015)
             lastSpeed = delta
             sweep += delta

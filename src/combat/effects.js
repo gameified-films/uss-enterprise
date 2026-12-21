@@ -2,7 +2,7 @@ import * as T from 'three'
 import { glassZ, shellHeight } from '../layout.js'
 import { ease } from '../course.js'
 import { fireballs } from './fire.js'
-import { socket, plasmaTube, impactPoint, incomingPoint, deck, charging, chargeTime } from './encounter.js'
+import { socket, plasmaTube, impactPoint, incomingPoint, deck, charging, chargeTime, maxScars } from './encounter.js'
 
 // All beams, pressure waves, hot sparks and light sources share one stream.
 // Light adds RGB, never alpha, over the transparent offscreen sky.
@@ -192,7 +192,9 @@ function wreckage(scene) {
         gl_FragColor=vec4(c,1.);
       }`,
   })
-  const mesh = new T.InstancedMesh(geo, mat, 640)
+  // Keep a full set of torn ribs separate from the flying debris budget.
+  const ribs = 12
+  const mesh = new T.InstancedMesh(geo, mat, 640 + ribs * maxScars)
   mesh.frustumCulled = false
   // Allocate the per-instance attribute even before the first breach.
   mesh.setColorAt(0, new T.Color())
@@ -216,7 +218,7 @@ function wreckage(scene) {
       const angle = Math.atan2(scar.x, -scar.z)
       const radius = Math.hypot(scar.x, scar.z)
       const span = scar.scale
-      for (let i = 0; i < 12 && mesh.count < mesh.instanceMatrix.count; i++) {
+      for (let i = 0; i < ribs; i++) {
         const h = seed + i * 3.72
         const side = i % 2 ? 1 : -1
         const a = angle + side * (0.045 + 0.03 * rand(h)) * span
@@ -564,6 +566,7 @@ export function effects(scene, model) {
     debris.begin()
     fire.begin()
     const t = s.time
+    for (const scar of s.scars) debris.fracture(scar, t - scar.born)
     const energy = !s.nextVolley || (s.end && !s.failure) ? 0 : 1 - ease(0, 1.2, s.nextVolley - t)
     const { uniforms: u } = model.material
     u.clock.value = t
@@ -773,7 +776,6 @@ export function effects(scene, model) {
     }
     for (const scar of s.scars) {
       const a = t - scar.born
-      debris.fracture(scar, a)
       const warm = 0.26 + 0.12 * Math.sin(6.55 * a) + 0.07 * Math.sin(18.1 * a)
       glow(point(scar, 0, 0.45, 0), scar.scale * 5, amber, warm * (0.52 + Math.exp(-a * 0.48)))
       for (let i = 0; i < 7; i++) {

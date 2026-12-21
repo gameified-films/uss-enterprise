@@ -4,11 +4,14 @@ import { findHold, makeGlove } from './handhold.js'
 import { consoleDelay, releaseTime, tumbleTime, ventTime } from './encounter.js'
 
 export const turnTime = 1
+// Begin after the hand drops. The sill is in the moving part of the
+// sweep, 16 ticks in, with another second to settle on the ship.
+export const turnLead = 16 / 60
 
 // Integrate a smooth acceleration and braking ramp. Both angular speed
 // and acceleration match the steady sections at either end of the turn.
 function turnProgress(seconds) {
-  const t = T.MathUtils.clamp(seconds / turnTime, 0, 1)
+  const t = T.MathUtils.clamp((seconds + turnLead) / (turnTime + turnLead), 0, 1)
   const ramp = 0.32
   const x = Math.min(t, 1 - t)
   const u = x / ramp
@@ -53,21 +56,35 @@ export function ejection(reduced, seats = []) {
     const age = time - f.opened
     const u = Math.min(1, age / ventTime)
     const side = Math.sign(f.point.x)
-    const seconds = f.outside ? Math.min(tumbleTime, time - f.outside) : 0
+    const seconds = f.outside ? Math.min(tumbleTime, time - f.outside) : age - ventTime
     const pitch = reduced ? 0 : -0.16
     eye.aspect = camera.aspect
     eye.near = 0.018
     eye.far = 720
     const wide = T.MathUtils.clamp(68 + (1.24 - eye.aspect) * 24, 68, 91)
     eye.fov = T.MathUtils.lerp(fov, wide, ease(0.05, 1, u))
-    const roll = side * (0.22 * u + 0.038 * Math.sin(u * 14))
     const portrait = 1 - ease(0.55, 1.35, eye.aspect)
+    // Flight has a single signed clock. Position changes from a cabin
+    // trajectory to ballistic motion at zero, but orientation carries on.
+    const turn = reduced ? 0 : turnProgress(seconds)
+    const approach = T.MathUtils.lerp(u, 1, ease(-turnLead, 0, seconds))
+    const roll = side * (0.22 * approach + 0.038 * Math.sin(approach * 14))
+    const settle = ease(1.1, tumbleTime, seconds)
+    const depression = 0.568 - 0.087 * portrait
+    const bank = 0.192 - 0.34 * ease(0, 4.66, seconds) + 0.18 * ease(4.66, tumbleTime, seconds)
+    const yaw = side * (Math.PI - 0.209 - 0.035 * Math.sin(seconds * 0.57))
+    const tilt = -0.303 - (depression - 0.303) * settle
+    eye.rotation.set(
+      T.MathUtils.lerp(pitch * approach, tilt, turn) - 0.062 * Math.sin(turn * Math.PI),
+      T.MathUtils.lerp(-0.09 * side * (1 - approach), yaw, turn),
+      reduced ? 0 : T.MathUtils.lerp(roll, side * bank, turn),
+      'YXZ',
+    )
     if (!f.outside) {
       const freed = hold ? Math.max(0, (age - releaseTime) / (ventTime - releaseTime)) : u
       const pull = freed ** (hold ? 2.03 : 2.35)
       eye.position.lerpVectors(start, f.point, pull)
       eye.position.y += 0.58 * Math.sin(Math.PI * pull)
-      eye.rotation.set(pitch * u, -0.09 * side * (1 - u), reduced ? 0 : roll, 'YXZ')
       eye.quaternion.slerp(gaze, 1 - ease(0, 0.77, u))
       if (seated?.seated && portrait) {
         const follow = ease(0, 0.26, age) * (1 - ease(0.43, 0.88, age))
@@ -99,20 +116,7 @@ export function ejection(reduced, seats = []) {
       }
     } else {
       eye.position.copy(ballistic(f.point, seconds))
-      // Match the orientation at the pane. Swing across the saucer on
-      // the way out, then ease into the slow bank looking back at the ship.
-      const settle = ease(1.1, tumbleTime, seconds)
-      const depression = 0.568 - 0.087 * portrait
-      const bank = 0.192 - 0.34 * ease(0, 4.66, seconds) + 0.18 * ease(4.66, tumbleTime, seconds)
-      const yaw = side * (Math.PI - 0.209 - (reduced ? 0 : 0.035 * Math.sin(seconds * 0.57)))
-      const turn = reduced ? 1 : turnProgress(seconds)
-      const tilt = -0.303 - (depression - 0.303) * settle
-      eye.rotation.set(
-        reduced ? -depression : T.MathUtils.lerp(pitch, tilt, turn) - 0.062 * Math.sin(turn * Math.PI),
-        yaw * turn,
-        reduced ? 0 : T.MathUtils.lerp(roll, side * bank, turn),
-        'YXZ',
-      )
+      if (reduced) eye.rotation.set(-depression, side * (Math.PI - 0.209), 0, 'YXZ')
       // Give the loose engine room to coast on narrow screens. Hold a
       // constant field of view when motion reduction is requested.
       const framing = T.MathUtils.clamp(64 + (1.7 - eye.aspect) * 25 + 6 * portrait, 64, 106)
