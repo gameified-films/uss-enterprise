@@ -199,7 +199,7 @@ function cladding(scene, glass = false) {
   })
   const mesh = live(
     scene,
-    new T.InstancedMesh(geometry, material, glass ? 1032 : 1100),
+    new T.InstancedMesh(geometry, material, 1100),
     glass ? 'Window splinters' : 'Bridge wreckage',
   )
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -495,6 +495,44 @@ function shatter(point, age, shards, reduced) {
   }
 }
 
+// The last objects pulled from the cabin cross the aperture behind the
+// player. After clearing the sill they keep their velocity in vacuum.
+// Stagger the exits so the trail stretches back to the torn frame during
+// the turn. No emitter is attached to the camera or restarted on pause.
+function trailingWreckage(hit, age, shards, metal, reduced) {
+  const side = Math.sign(hit.x)
+  for (let i = 1; i <= (reduced ? 33 : 106); i++) {
+    const glass = i % 2 === 1
+    const spin = Math.sin(i * 7.81)
+    const h = (i * 0.75487767) % 1
+    const k = (i * 0.2763932) % 1
+    const t = age + 0.095 - h * (glass ? 1.26 : 1.58)
+    if (t < -0.16) continue
+    const x = hit.x * 0.48 + side * Math.sin(i * 38.3) * 2.09
+    const y = 1.72 + 0.68 * Math.cos(i * 13.67)
+    const p = {
+      x: x + side * (Math.sin(i * 23.17) * 4.97 + 1.04) * t,
+      y: y + (0.37 + 5.18 * k) * t,
+      z: glassZ(x) - (4.8 + 6.34 * ((i * 0.618034) % 1)) * t,
+    }
+    const w = (0.059 + (glass ? 0.49 : 0.54) * k ** 2) * ease(-0.16, -0.04, t)
+    const rotation = (reduced ? 2.3 : 6.8) * spin * t
+    const heat = Math.max(0, spin) * Math.exp(-2.4 * Math.max(0, t))
+    const pieces = glass ? shards : metal
+    pieces.piece(
+      p,
+      w,
+      glass ? 0.019 : w * 0.11,
+      w * (0.25 + h),
+      i + rotation,
+      i * 3.92 + t * 1.98,
+      spin * 3 - 0.47 * rotation,
+      0.13 + 0.47 * h,
+      heat,
+    )
+  }
+}
+
 // A short pressure wave rolls across both stations. The hot gas mushrooms
 // against the ceiling before the outflow pulls the cooler smoke forward.
 function flashover(hit, t, fire, put, glow, metal, reduced) {
@@ -770,6 +808,8 @@ export function bridgeDamage(scene, reduced) {
     if (vent >= 0) {
       shards ??= cladding(scene, true)
       shatter(s.failure.point, vent, shards, reduced)
+      if (s.failure.outside)
+        trailingWreckage(s.failure.point, s.time - s.failure.outside, shards, metal, reduced)
       if (s.failure.console) penetration(s.failure, vent, put, glow, metal, fire, reduced)
     }
     fire?.flush()

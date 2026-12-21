@@ -4,6 +4,8 @@ import { injury } from '../src/combat/injury.js'
 import { ejection, turnTime } from '../src/combat/ejection.js'
 import { damageLights, response } from '../src/combat/response.js'
 import { driftNacelle } from '../src/combat/nacelle.js'
+import { commandDeck } from '../src/combat/command-deck.js'
+import { glassZ, span, windshield } from '../src/layout.js'
 import { findHold } from '../src/combat/handhold.js'
 import {
   encounter,
@@ -208,6 +210,17 @@ for (const seed of [0.3, 0.5, 0.85, 0]) {
   assert.deepEqual(batched.state.failure, f)
 }
 
+// The pane must remain separate from the opaque shell so discarding
+// shattered glass reveals the room, with no bright windows in its place.
+const { deck: cabin, pane } = commandDeck()
+assert.equal(pane.parent, cabin)
+const surface = pane.geometry.attributes.position
+for (let i = 0; i < surface.count; i++) {
+  assert(Math.abs(surface.getZ(i) - glassZ(surface.getX(i))) < 1e-5)
+  assert(Math.abs(Math.abs(surface.getY(i) - windshield.y) - windshield.height / 2) < 1e-5)
+}
+assert(Math.abs(surface.getX(0) + (windshield.width * span) / 2) < 1e-5)
+cabin.updateMatrixWorld(true)
 // Both breach directions sweep past the bow, then frame the ship while the damaged
 // engine separates as one rigid body. Check every tick and reuse the
 // matrix across restarts to catch stale transforms.
@@ -219,6 +232,11 @@ for (const seed of [0.3, 0.85]) {
   const engine = f.nacelle
   const { side } = engine
   assert.equal(side, -Math.sign(f.point.x))
+  const ray = new T.Raycaster(new T.Vector3(f.point.x, f.point.y, -10), new T.Vector3(0, 0, 1))
+  const [front, inside] = ray.intersectObject(cabin)
+  assert(front?.object === pane, 'Obstruction in front of the breach')
+  assert(Math.abs(front.point.z - f.point.z) < 0.001)
+  assert(inside.point.z > f.point.z + 1)
   const center = new T.Vector3(side * 33, 0, 132)
   const intake = new T.Vector3(side * 33, 1, 88)
   const tail = new T.Vector3(side * 33, 0, 220)

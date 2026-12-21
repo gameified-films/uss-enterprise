@@ -308,13 +308,20 @@ export function flagship(live = null) {
     ],
     true,
   )
+  // The live bridge fits the full-height pane and a recessed cabin between
+  // the collar and roof. The opening recording keeps its original elevation.
+  const roof = live ? group(g, 0, 0.61, 0) : g
   loft(
-    g,
+    roof,
     white,
     [
-      [4.38, 3.531],
-      [4.442, 3.19],
-      [4.91, 2.636],
+      ...(live
+        ? [[5.049, 2.6]]
+        : [
+            [4.38, 3.531],
+            [4.442, 3.19],
+            [4.91, 2.636],
+          ]),
       [5.049, 2.295],
       [5.081, 1.56],
       [5.286, 1.475],
@@ -322,22 +329,22 @@ export function flagship(live = null) {
       [5.44, 0.01],
     ],
     true,
+    live ? 236 : 96,
   )
-  for (const [r, y, m, a] of [
-    [5.966, 3.991, alloy, 0.042],
-    [3.336, 4.405, rim, 0.085],
-    [2.37, 5.003, carbon, 0.043],
-    [1.431, 5.24, alloy, 0.031],
-    [1.044, 5.44, chrome, 0.042],
-  ])
-    ring(g, m, r, y, a, true)
-  bulb(g, glass, 0, 5.412, 0, 1.127, 0.218, 1.127)
-  bulb(g, light, 0, 5.545, 0, 0.59, 0.082, 0.59)
-  for (let i = -4; i <= 4; i++) {
-    pane(g, 2.899, 4.769, pi + i * 0.109, 0.267, 0.181, i === 0 ? ion : light)
+  ring(g, alloy, 5.966, 3.991, 0.042, true)
+  ring(g, rim, 3.336, 4.405, 0.085, true)
+  if (!live) ring(g, carbon, 2.37, 5.003, 0.043, true)
+  ring(roof, alloy, 1.431, 5.24, 0.031, true)
+  ring(roof, chrome, 1.044, 5.44, 0.042, true)
+  bulb(roof, glass, 0, 5.412, 0, 1.127, 0.218, 1.127)
+  bulb(roof, light, 0, 5.545, 0, 0.59, 0.082, 0.59)
+  if (!live) {
+    for (let i = -4; i <= 4; i++) {
+      pane(g, 2.899, 4.769, pi + i * 0.109, 0.267, 0.181, i === 0 ? ion : light)
+    }
+    for (let i = 0; i < 24; i++)
+      if (i % 3 !== 1) pane(g, 3.108, 4.532, (i * tau) / 24, 0.189, 0.109, i % 3 ? light : carbon)
   }
-  for (let i = 0; i < 24; i++)
-    if (i % 3 !== 1) pane(g, 3.108, 4.532, (i * tau) / 24, 0.189, 0.109, i % 3 ? light : carbon)
   for (let i of [-1, 1]) {
     const m = i > 0 ? cyan : red
     lamp(g, m, 27.042 * i, 1.182, 0, 0.095, 0.96, 1)
@@ -366,17 +373,36 @@ export function flagship(live = null) {
     [-4.58, 2.61, 0.073, ion],
     [-4.985, 1.316, 0.055, light],
   ])
-    ring(g, m, r, y, d, true, 112)
+    ring(y > 5 ? roof : g, m, r, y, d, true, 112)
   for (let i = 0; i < 36; i++) {
     const slice = group(g, 0, 0, 0, (i * tau) / 36)
     if (i % 3 !== 1) {
       box(slice, carbon, 0.31, 0.16, 0.495, 0, -4.395, 4.017)
       box(slice, i % 3 === 0 ? light : rim, 0.169, 0.044, 0.272, 0, -4.49, 4.017)
     }
-    box(slice, rim, 0.232, 0.095, 1.154, 0, 4.137, 5.102)
-    box(slice, i % 4 ? alloy : ion, 0.089, 0.043, 0.798, 0, 4.187, 5.102)
-    box(slice, carbon, 0.137, 0.093, 0.425, 0, 5.083, 1.911)
-    if (i % 2 === 0) box(slice, chrome, 0.048, 0.12, 0.329, 0, 5.092, 1.911)
+    if (live) {
+      // Recess the service lights between paired rails on the outer ring.
+      box(slice, alloy, 0.28, 0.061, 1.214, 0, 4.131, 5.102)
+      box(slice, carbon, 0.196, 0.036, 1.122, 0, 4.157, 5.102)
+      for (let j = 0; j < 8; j++) {
+        const lit = i % 4 === 0 && j > 0 && j < 7
+        box(slice, lit ? ion : rim, 0.144, 0.02, 0.091, 0, 4.18, 4.644 + j * 0.13)
+      }
+      // A few of the roof louvres above the opening have been torn loose.
+      const crown = group(roof, 0, 0, 0, (i * tau) / 36)
+      box(crown, rim, 0.182, 0.042, 0.498, 0, 5.072, 1.911)
+      box(crown, seal, 0.141, 0.023, 0.443, 0, 5.098, 1.911)
+      if (i === 17 || i === 20) continue
+      const slats = group(crown, 0, 5.115, 1.713)
+      if (i === 18 || i === 16) slats.rotation.x = i === 18 ? -0.64 : -0.26
+      for (let j = 0; j < 5; j++)
+        box(slats, j === 4 ? alloy : rim, 0.122, 0.018, 0.049, 0, 0, j * 0.095).rotation.x = 0.31
+    } else {
+      box(slice, rim, 0.232, 0.095, 1.154, 0, 4.137, 5.102)
+      box(slice, i % 4 ? alloy : ion, 0.089, 0.043, 0.798, 0, 4.187, 5.102)
+      box(slice, carbon, 0.137, 0.093, 0.425, 0, 5.083, 1.911)
+      if (i % 2 === 0) box(slice, chrome, 0.048, 0.12, 0.329, 0, 5.092, 1.911)
+    }
   }
   // Swept spine, impulse deck and main neck.
   loft(g, hull, [

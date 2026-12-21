@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { glassZ } from '../layout.js'
 import { ease } from '../course.js'
 import { fireballs } from './fire.js'
 import { socket, plasmaTube, impactPoint, incomingPoint, deck, charging, chargeTime } from './encounter.js'
@@ -740,22 +741,34 @@ export function effects(scene, model) {
         glow(inlet, 19, blue, 0.32)
         glow(inlet, 29, blue, 0.36 * flare, 3, 1.4)
       }
-      const leak = s.failure.point
-      const hole = point(leak, 0, 0.15, -0.65)
-      const visible = ease(0.38, 0.84, age)
-      glow(hole, 6, amber, 0.66 * visible)
-      glow(hole, 12, amber, 0.26 * flare * visible, 3, 0.84)
-      // A last trail of hot pieces marks the broken bridge as it recedes.
-      for (let i = 1; i <= 54 && visible > 0; i++) {
-        const heat = rand(i)
-        const dt = age + 0.074
-        const at = point(hole, (rand(i + 12) - 0.41) * dt * 4, heat * dt * 3, -dt * (1 + rand(i + 44) * 5))
-        glow(
-          at,
-          0.18 + heat * 0.67,
-          i % 4 === 0 ? blue : amber,
-          (visible * (0.9 + 0.48 * heat)) / (1 + 0.3 * dt),
-        )
+      // Light the two actual console hits. Let the sill and glass mask
+      // the cores, leaving a faint reflection on the buckled outer lip.
+      const near = s.failure.console
+      const side = Math.sign(near.x)
+      const visible = ease(0.16, 0.52, age)
+      for (const sign of [1, -1]) {
+        const x = sign * near.x
+        const power = visible * (sign === 1 ? 1 : 0.68) * (0.24 + Math.exp(-age * 0.57))
+        glow({ x, y: near.y + 0.21, z: near.z }, 2.31, amber, 0.95 * power)
+        glow({ x, y: 0.57, z: glassZ(x) - 0.24 }, 2.1, amber, 0.22 * power)
+      }
+      // Hot contact fragments vent through the same curve as the
+      // solid wreckage. The last sparks coast and cool independently.
+      for (let i = 1; i <= (reduced ? 26 : 156) && age < 4.6; i++) {
+        const h = 27.53 * i
+        const dt = age + 0.13 - 1.74 * rand(h)
+        if (dt < 0) continue
+        const x = side * (0.36 + 4.65 * (rand(h + 1) - 0.5))
+        const origin = { x, y: 1.74 + 1.48 * (rand(h + 6) - 0.5), z: glassZ(x) }
+        const vx = side * (rand(h + 2) * 11 - 4.2),
+          vy = 0.32 + rand(h + 3) * 6,
+          vz = -4.9 - 6.9 * rand(h + 4)
+        const at = point(origin, vx * dt, vy * dt, vz * dt)
+        const heat = visible * (0.29 + rand(h + 5)) * Math.exp(-dt * 1.96) * dim * (1 - ease(3.6, 4.6, age))
+        const color = i % 7 ? amber : blue
+        glow(at, 0.081 + 0.32 * rand(h + 7), color, heat * 0.97)
+        const d = Math.min(dt, 0.024 + 0.064 * rand(h + 8))
+        line(point(at, -d * vx, -d * vy, -d * vz), at, 0.008 + 0.011 * rand(h + 9), color, heat * 1.35, 4)
       }
     }
     for (const scar of s.scars) {

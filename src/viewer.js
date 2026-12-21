@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { paneCurve as curve } from './layout.js'
+import { paneCurve as curve, windshield } from './layout.js'
 import { courseProjection } from './hologram.js'
 import { systems } from './course.js'
 import { makeSpace } from './space.js'
@@ -24,8 +24,7 @@ import {
   decal,
   batch,
 } from './parts.js'
-const W = 7.89,
-  H = 2.69
+const { width: W, height: H } = windshield
 function curvedPlane(w, h, offset) {
   const geometry = new T.PlaneGeometry(w, h, 112, 2)
   const v = geometry.getAttribute('position')
@@ -315,7 +314,7 @@ function targeting() {
   return material
 }
 export function buildViewer(parent) {
-  const g = group(parent, 0, 1.692, -5.19)
+  const g = group(parent, 0, windshield.y, windshield.z)
   const viewer = makeSpace(W + 0.1, H)
   viewer.geometry = curvedPlane(W + 0.1, H, 0)
   g.add(viewer)
@@ -360,7 +359,7 @@ export function buildViewer(parent) {
       box(fixing, graphite, 0.054, 0.006, 0.008, 0, 0, 0.002)
     }
   }
-  const tray = group(g, 0, -1.692, 0.28)
+  const tray = group(g, 0, -windshield.y, 0.28)
   box(tray, rim, 7.87, 0.38, 0.47, 0, 0.184, 0, 0.075)
   box(tray, graphite, 7.61, 0.27, 0.482, 0, 0.097, 0.013, 0.079)
   box(tray, pearl, 7.6, 0.044, 0.446, 0, 0.349, 0.057, 0.019)

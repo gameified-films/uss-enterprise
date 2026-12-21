@@ -102,7 +102,7 @@ try {
             if (!mesh?.visible || !mesh.layers.isEnabled(1) || mesh.layers.isEnabled(2))
               throw Error('Incorrect damage layer for ' + name)
             const a = mesh.instanceMatrix ?? mesh.geometry.attributes.startSize
-            const count = mesh.count ?? mesh.geometry.instanceCount
+            const count = mesh.isInstancedMesh ? mesh.count : mesh.geometry.instanceCount
             if (!count || count > a.count || !a.array.subarray(0, count * a.itemSize).every(Number.isFinite))
               throw Error('Invalid instancing data for ' + name)
           }
@@ -175,6 +175,22 @@ try {
           }
         } else if (!f?.opened && shards?.visible) throw Error('Window splinters survived rematch')
         const tear = u.rupture.value
+        if (f?.outside && Math.abs(s.time - f.outside - 0.8) < 0.02) {
+          for (const pieces of [shards, tour.scene.getObjectByName('Bridge wreckage')]) {
+            const buffer = pieces.instanceMatrix
+            if (!pieces.visible || pieces.count >= buffer.count) throw Error('Invalid exterior debris budget')
+            let near = 0,
+              clear = 0
+            for (let i = 0; i < pieces.count; i++) {
+              const x = buffer.array[16 * i + 12],
+                y = buffer.array[16 * i + 13],
+                z = buffer.array[16 * i + 14]
+              if (Math.abs(x) < 3 && y > 0 && y < 3.4 && Math.abs(z - f.point.z) < 1.6) near++
+              if (z < f.point.z - 4) clear++
+            }
+            if (!near || !clear) throw Error('No trail from the windshield for ' + pieces.name)
+          }
+        }
         if (f?.fractured) {
           if (
             tear.x !== f.point.x ||
@@ -456,6 +472,13 @@ try {
     assert.deepEqual(await state(), outside)
     await step(outside.failure.outside + 0.4 - outside.time)
     await draw('turn')
+    await step(outside.failure.outside + 0.8 - (await state()).time)
+    await draw('blowout')
+    const blowout = await state()
+    await click('#pauseGame')
+    await step(2)
+    assert.deepEqual(await state(), blowout)
+    await click('#resumeGame')
     await step(outside.failure.outside + 3 - (await state()).time)
     assert.equal((await state()).failure.nacelle.severed, 0)
     await draw('nacelle')

@@ -3,9 +3,12 @@ import { flagship } from '../../cinematic/enterprise.js'
 import { shellMap, skinMap } from '../../cinematic/paint.js'
 import { celestial } from '../celestial.js'
 import { voyage } from '../voyage.js'
-import { maxScars } from './encounter.js'
+import { maxScars, ventTime } from './encounter.js'
 import { plating } from './plating.js'
 import { driftNacelle } from './nacelle.js'
+import { commandDeck } from './command-deck.js'
+import { fracture } from './fracture.js'
+import { bridgeSkin } from './bridge-skin.js'
 
 // Both ships, all projectiles and the debris field occupy the same space
 // used by the glass. The orbit camera renders directly to the canvas in
@@ -32,6 +35,29 @@ export function* orbitView(renderer, scene, uniforms) {
     rest = { value: new T.Matrix4() }
   ship.updateMatrixWorld(true)
   const toLocal = ship.matrixWorld.clone().invert()
+  const { deck, pane } = commandDeck()
+  deck.applyMatrix4(toLocal)
+  ship.add(deck)
+  pane.material = new T.ShaderMaterial({
+    uniforms,
+    vertexShader: `
+      varying vec3 P;
+      void main(){
+        P=(modelMatrix*vec4(position,1.)).xyz;
+        gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
+      }`,
+    fragmentShader: `
+      varying vec3 P;
+      const float PI=3.14159265;
+      #define OUTBOARD
+      ${fracture}
+      void main(){
+        vec3 tint=vec3(.025,.07,.118)+.046*P.y;
+        float crush=exp(-6.*min(abs(P.y-.36),abs(P.y-3.03)));
+        tint*=1.-.83*crush;
+        gl_FragColor=vec4(fracturedGlass(tint,tint,P.xy),1.);
+      }`,
+  })
   for (const e of nacelles) {
     e.matrixAutoUpdate = false
     e.userData.docked = e.matrixWorld.clone()
@@ -58,7 +84,7 @@ export function* orbitView(renderer, scene, uniforms) {
     vec4 fog(vec2 p){return texture(uGrain,(p+.5)/256.);}
   `
   ship.traverse((o) => {
-    if (!o.isMesh) return
+    if (!o.isMesh || o === pane) return
     const mat = o.material
     const side = o.userData.side ?? 0
     const key = mat.id + ':' + side
@@ -100,9 +126,11 @@ export function* orbitView(renderer, scene, uniforms) {
           uniform vec3 nacelle;
           uniform int wounds;
           #define MAX_SCARS ${maxScars}
+          const float ventTime = ${ventTime};
           uniform vec4 scars[MAX_SCARS];
           ${grain}
           ${plating}
+          ${bridgeSkin}
           void main(){
             vec3 n=normalize(N),v=normalize(cameraPosition-P);
             vec3 key=normalize(vec3(-.58,.72,-.42));
@@ -176,6 +204,8 @@ export function* orbitView(renderer, scene, uniforms) {
               if(hull<.5)discard;
             }
             col+=passingLight(P)*(.54+albedo*.79);
+            if(assembly==0. && P.y > -1.7 && dot(P.xz,P.xz)<340.)
+              dressBridge(P,n,col);
             gl_FragColor=vec4(col,1.);
           }`,
       })

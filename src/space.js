@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { combatUniforms } from './combat/exterior.js'
 import { maxScars } from './combat/encounter.js'
 import { plating } from './combat/plating.js'
+import { fracture } from './combat/fracture.js'
 import damage from './combat/damage.glsl?raw'
 import driveField from './drive.glsl?raw'
 import { voyage } from './voyage.js'
@@ -63,6 +64,7 @@ const fragmentShader = /* glsl */ `
   ${driveField}
   ${voyage}
   #define MAX_SCARS ${maxScars}
+  ${fracture}
   ${damage}
   ${plating}
 
