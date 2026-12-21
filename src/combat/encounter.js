@@ -12,6 +12,8 @@ export const brace = 2.15
 export const jump = 5
 // The camera crosses the pane on the same tick the cabin empties.
 export const ventTime = 2.7
+// The room remains visible through the tear briefly as the eye pulls away.
+export const cabinTime = 0.4
 // Nine ticks from the shattered pane to the sloped flight console.
 export const consoleDelay = 9 / 60
 export const crossDelay = 10 / 60

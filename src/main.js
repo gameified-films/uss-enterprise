@@ -5,9 +5,10 @@ import { flightPass } from './flight-pass.js'
 import { drawEncounter, prepareEncounter } from './combat/exterior.js'
 import { gripShadow } from './optics.js'
 import { ejection } from './combat/ejection.js'
+import { cabinTime } from './combat/encounter.js'
 import { bridgeDamage } from './combat/bridge-damage.js'
 import { createWarp } from './warp.js'
-import { systems } from './course.js'
+import { ease, systems } from './course.js'
 import { threshold } from './layout.js'
 import { setupOpening } from './opening.js'
 import * as T from 'three'
@@ -77,6 +78,10 @@ function start() {
   const damage = bridgeDamage(wreckage, reduced)
   const eject = ejection(reduced, room.seats)
   const glass = room.room.getObjectByName('Forward observation glass').material.uniforms
+  const cabinSize = new T.Vector2()
+  const cabinLight = { value: 0 }
+  const cabinView = { value: null }
+  const exterior = { ...glass, cabinView, cabinSize: { value: cabinSize }, cabinLight }
   const backing = room.room.getObjectByName('Window backing')
   const cull = bridgeVisibility(room.room, room.effects.hud)
   const simplify = movementDetail(room.room, software)
@@ -158,11 +163,46 @@ function start() {
       // Build the hull incrementally during the finishing salvos. Only the
       // final flight needs the exterior. Leave normal battles lightweight.
       const outside = battle.failure.outside
-      prepareEncounter(renderer, glass, !!battle.failure.opened)
+      prepareEncounter(renderer, exterior, !!battle.failure.opened)
       if (battle.failure.opened) {
         const { eye, time, hand } = eject(camera, battle, t, nav.seated)
         updateSpace(time, room.effects.group.visible, warp.frame, sky, warp.view)
         damage(battle)
+        const beyond = outside && (reduced || battle.time > outside)
+        cabinLight.value = !beyond || reduced ? 0 : 1 - ease(0, cabinTime, battle.time - outside)
+        if (!beyond || cabinLight.value > 0) {
+          room.room.visible = true
+          cull(eye)
+          simplify(quick)
+          updatePanels(time, battle, reduced)
+        }
+        // Reuse the room's display shaders. Copy the view before drawing
+        // the hull, then show it only through the actual tear in the pane.
+        if (cabinLight.value > 0) {
+          renderer.getDrawingBufferSize(cabinSize)
+          const image = cabinView.value?.image
+          if (image?.width !== cabinSize.x || image.height !== cabinSize.y) {
+            cabinView.value?.dispose()
+            cabinView.value = new T.FramebufferTexture(cabinSize.x, cabinSize.y)
+          }
+          const lights = room.effects.group.visible
+          const hud = room.effects.hud.visible
+          const showBacking = backing.visible
+          const showWreckage = wreckage.visible
+          wreckage.visible = backing.visible = room.effects.hud.visible = room.effects.group.visible = false
+          try {
+            renderer.render(scene, eye)
+            renderer.copyFramebufferToTexture(cabinView.value)
+          } finally {
+            room.effects.group.visible = lights
+            room.effects.hud.visible = hud
+            backing.visible = showBacking
+            wreckage.visible = showWreckage
+          }
+        } else if (cabinView.value) {
+          cabinView.value.dispose()
+          cabinView.value = null
+        }
         drawEncounter(
           renderer,
           eye,
@@ -172,13 +212,9 @@ function start() {
           room.effects.group.visible,
           false,
           spill.value,
-          outside ? wreckage : null,
+          beyond ? wreckage : null,
         )
-        if (!outside) {
-          room.room.visible = true
-          cull(eye)
-          simplify(quick)
-          updatePanels(time, battle, reduced)
+        if (!beyond) {
           room.effects.update(eye, reduced ? 0 : time, nav.aperture)
           const hud = room.effects.hud
           const showHUD = hud.visible

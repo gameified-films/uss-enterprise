@@ -91,12 +91,18 @@ try {
           renderer.render = renderScene
         }
         if (s?.failure?.opened) {
+          const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+          const beyond = s.failure.outside && (calm || s.time > s.failure.outside)
+          const throughGlass = beyond && !calm && s.time - s.failure.outside < 0.4 - 1e-6
+          const inside = throughGlass && passes.shift()
           const [hull, cabin] = passes
           const deck = hull?.scene.getObjectByName('Deck one')
           if (!deck || !hull.clear || hull.scene === tour.scene || background !== tour.scene.background)
             throw Error('Missing shared hull or stale cabin background')
-          if (s.failure.outside ? cabin : !cabin || cabin.camera !== hull.camera || cabin.clear)
+          if (beyond ? cabin : !cabin || cabin.camera !== hull.camera || cabin.clear)
             throw Error('Camera or depth changed at the window')
+          if (throughGlass && (inside?.scene !== tour.scene || inside.camera !== hull.camera))
+            throw Error('Unexpected view through the breach')
           const age = s.time - s.failure.opened
           if (age > 1 && age < 1.7 && warp.active && !cabin?.hand?.children[0]?.geometry.attributes.tailor)
             throw Error('Missing articulated glove at the captain’s chair')
@@ -506,7 +512,9 @@ try {
     await click('#resumeGame')
     for (const k of ['1', 'e', 'b', 'j', 'i']) await key(k)
     assert.deepEqual(await state(), outside)
-    await step(outside.failure.outside + 0.5 - outside.time)
+    await step(1 / 60)
+    await draw('look-back')
+    await step(outside.failure.outside + 0.5 - (await state()).time)
     await draw('turn')
     await step(outside.failure.outside + 0.8 - (await state()).time)
     await draw('trail')

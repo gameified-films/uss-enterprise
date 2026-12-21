@@ -251,6 +251,22 @@ for (const seed of [0.3, 0.85]) {
   const docked = new T.Matrix4()
   assert(driftNacelle(null, f.outside, drift).equals(docked))
   assert(driftNacelle(engine, engine.severed, drift).equals(docked))
+  // A short run from the glass must never back up to gain momentum.
+  for (const z of [-5.25, -3.2, 2.95]) {
+    const path = ejection(false)
+    const camera = new T.PerspectiveCamera()
+    camera.position.set(0, z > 0 ? 2.03 : 1.71, z)
+    const cabin = { ...f, outside: 0 }
+    let previous = z
+    for (let i = -Math.round(turnLead * 60); i <= 0; i++) {
+      const time = f.outside + i / 60
+      const { eye } = path(camera, { time, failure: cabin }, time)
+      // The arm can recoil slightly while the fingertips release the rail.
+      if (z < 0 || time - f.opened > releaseTime + 0.05) assert(eye.position.z <= previous + 1e-6)
+      previous = eye.position.z
+      if (!i) assert(eye.getWorldDirection(new T.Vector3()).z > 0.3)
+    }
+  }
   for (const aspect of [390 / 844, 1, 16 / 9, 3])
     for (const reduced of [false, true]) {
       const path = ejection(reduced)
@@ -265,6 +281,7 @@ for (const seed of [0.3, 0.85]) {
       const exit = seam.quaternion.clone()
       const exitFov = seam.fov
       const lead = Math.round(turnLead * 60)
+      const end = Math.round(turnTime * 60)
       for (let i = reduced ? 0 : -lead; i <= 510; i++) {
         const time = f.outside + i / 60
         const { eye } = path(camera, { time, failure: i < 0 ? cabin : f }, time)
@@ -274,20 +291,20 @@ for (const seed of [0.3, 0.85]) {
           assert(Math.abs(eye.fov - exitFov) < 1e-6)
           const dir = eye.getWorldDirection(new T.Vector3())
           const bearing = Math.atan2(side * dir.x, -dir.z)
-          assert(bearing > 0.21 && bearing < 0.32, 'Turn slightly before clearing the pane')
+          assert(bearing > 0.6 * Math.PI && bearing < 0.86 * Math.PI, 'Face mostly aft by the sill')
         }
-        if (reduced || i >= turnTime * 60)
+        if (reduced || i >= end)
           assert(Math.abs(target.x) < 0.24 && Math.abs(target.y) < 0.42 && Math.abs(target.z) < 1)
         // Keep the bridge in view by the first exterior impact, even in portrait.
         if (i === 54) assert(Math.abs(target.x) < 0.28 && Math.abs(target.y) < 0.42 && Math.abs(target.z) < 1)
-        if (!reduced && i === (turnTime * 60 - lead) / 2) assert(eye.getWorldDirection(new T.Vector3()).x * side > 0.9)
+        if (!reduced && i === Math.round((end - lead) / 2)) assert(eye.getWorldDirection(new T.Vector3()).x * side > 0.9)
         if (previous) {
           const delta = previous.angleTo(eye.quaternion)
-          if (!reduced && i <= turnTime * 60) {
-            assert(delta < 0.058)
+          if (!reduced && i <= end) {
+            assert(delta < 0.04)
             if (lastSpeed !== undefined) assert(Math.abs(delta - lastSpeed) < 0.0045)
             if (i === 0 || i === 1) assert(delta > 0.032, 'No stop or restart at the glass')
-            if (i === turnTime * 60) assert(delta < 0.0015)
+            if (i === end) assert(delta < 0.0015)
             lastSpeed = delta
             sweep += delta
           } else {
@@ -380,7 +397,29 @@ for (const side of [-1, 1]) {
   const back = findHold({ x: 0, y: 2.03, z: 2.29 }, null, seats, side)
   assert(front.point.z < 2.52 && back.point.z > 2.65)
   assert(!render(releaseTime + 0.5).hand)
-  assert(render(ventTime).eye.position.distanceTo(f.point) < 1e-6)
+  // The armrest initially faces away from the turn. Sample the entire
+  // release, including the switch from the cabin to the exterior.
+  const sill = new T.Vector3(f.point.x, f.point.y * shellHeight, f.point.z)
+  let last, speed, approach
+  for (let i = -Math.round(turnLead * 60) - 1; i <= 54; i++) {
+    if (!i) f.outside = f.opened + ventTime
+    const { eye } = render(ventTime + i / 60)
+    if (last) {
+      const delta = last.angleTo(eye.quaternion)
+      assert(delta < 0.05, 'Limit the peak speed from the chair')
+      if (speed !== undefined) assert(Math.abs(delta - speed) < 0.0045, 'No twitch at release or the sill')
+      speed = delta
+    }
+    if (i === -1) approach = sill.clone().sub(eye.position)
+    if (!i) {
+      assert(eye.position.distanceTo(sill) < 1e-6)
+      const dir = eye.getWorldDirection(new T.Vector3())
+      const bearing = Math.atan2(-side * dir.x, -dir.z)
+      assert(bearing >= Math.PI * 0.6 && bearing < Math.PI * 0.86)
+    }
+    if (i === 1) assert(eye.position.clone().sub(sill).distanceTo(approach) < 0.02)
+    last = eye.quaternion.clone()
+  }
 }
 
 // Counterplay depends on time of impact. A late launch must not erase

@@ -13,7 +13,8 @@ import { bridgeSkin } from './bridge-skin.js'
 
 // Both ships, all projectiles and the debris field occupy the same space
 // used by the glass. The orbit camera renders directly to the canvas in
-// the skirmish shaders' display space. No second bridge or sky render.
+// the skirmish shaders' display space. Looking back through the breach,
+// blend the live room into the recessed wreckage as it recedes.
 export function* orbitView(renderer, scene, uniforms) {
   // Paint and upload the three maps across separate frames after disablement.
   const top = shellMap(true, 1536)
@@ -41,6 +42,7 @@ export function* orbitView(renderer, scene, uniforms) {
   ship.add(deck)
   pane.material = new T.ShaderMaterial({
     uniforms,
+    transparent: true,
     vertexShader: `
       varying vec3 P;
       void main(){
@@ -49,6 +51,15 @@ export function* orbitView(renderer, scene, uniforms) {
       }`,
     fragmentShader: `
       varying vec3 P;
+      uniform sampler2D cabinView;
+      uniform vec2 cabinSize;
+      uniform float cabinLight;
+      #define THROUGH_BREACH
+      float opacity=1.;
+      vec3 bridgeView(){
+        opacity=cabinLight;
+        return texture2D(cabinView,gl_FragCoord.xy/cabinSize).rgb;
+      }
       const float PI=3.14159265;
       ${fracture}
       void main(){
@@ -56,7 +67,8 @@ export function* orbitView(renderer, scene, uniforms) {
         vec2 glass=vec2(P.x,P.y/${shellHeight});
         float crush=exp(-6.*min(abs(glass.y-.36),abs(glass.y-3.03)));
         tint*=1.-.83*crush;
-        gl_FragColor=vec4(fracturedGlass(tint,tint,glass),1.);
+        vec3 color=fracturedGlass(tint,tint,glass);
+        gl_FragColor=vec4(color,opacity);
       }`,
   })
   for (const e of nacelles) {
@@ -143,7 +155,8 @@ export function* orbitView(renderer, scene, uniforms) {
           void main(){
             // The full-size room occupies the centre until the camera clears
             // the opening. Keep the collar, but never draw the roof inside it.
-            if(rupture.w<ventTime && dot(P.xz,P.xz)<55. && P.y>-.1)discard;
+            bool inside=rupture.w<ventTime || (rupture.w==ventTime && calm<.5);
+            if(inside && dot(P.xz,P.xz)<55. && P.y>-.1)discard;
             vec3 n=normalize(N),v=normalize(cameraPosition-P);
             vec3 key=normalize(vec3(-.58,.72,-.42));
             vec3 rim=normalize(vec3(.62,.42,.19));

@@ -51,7 +51,12 @@ vec3 fracturedGlass(vec3 space, vec3 pane, vec2 p){
   // The first plug lets go, then a wide irregular section delaminates.
   float d=min(r-hole*rim,1.48*ripple);
   // Keep depth open on both sides for debris passing through the tear.
-  if (hole > 0. && d < -.015) discard;
+  if (hole > 0. && d < -.015) {
+    #ifdef THROUGH_BREACH
+      if (cabinLight > 0.) return bridgeView();
+    #endif
+    discard;
+  }
   // The remaining teeth are a few centimetres thick. A pale interior
   // facet and a deep blue bevel make the open sky read through the tear.
   float bevelFacet=sliver(key+floor(angle*3.));

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {
+  cabinTime,
   consoleDelay,
   crossDelay,
   faultOrigin,
@@ -137,7 +138,7 @@ export function response(s, reduced) {
   const hit = damageLights.consoleHit.value
   hit.w = -1
   damageLights.consoleGlow.value = 0
-  if (f?.console && !f.outside) {
+  if (f?.console && (!f.outside || (!reduced && s.time - f.outside < cabinTime))) {
     hit.set(f.console.x, f.console.y, f.console.z, s.time - f.opened - consoleDelay)
     if (Math.abs(hit.w) < 1e-6) hit.w = 0
     if (hit.w >= 0)
