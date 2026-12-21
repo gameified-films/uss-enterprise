@@ -75,7 +75,26 @@ try {
           proj = camera.projectionMatrix.clone()
         const gl = renderer.getContext()
         const s = warp.encounter
-        render(20 + (s?.time || 0), fast)
+        const passes = []
+        const renderScene = renderer.render
+        const background = tour.scene.background
+        renderer.render = function (scene, camera) {
+          if (!this.getRenderTarget()) passes.push({ scene, camera, clear: this.autoClear })
+          return renderScene.call(this, scene, camera)
+        }
+        try {
+          render(20 + (s?.time || 0), fast)
+        } finally {
+          renderer.render = renderScene
+        }
+        if (s?.failure?.opened) {
+          const [hull, cabin] = passes
+          const deck = hull?.scene.getObjectByName('Deck one')
+          if (!deck || !hull.clear || hull.scene === tour.scene || background !== tour.scene.background)
+            throw Error('Missing shared hull or stale cabin background')
+          if (s.failure.outside ? cabin : !cabin || cabin.camera !== hull.camera || cabin.clear)
+            throw Error('Camera or depth changed at the window')
+        }
         const pixels = new Uint8Array(4 * 24 * 24)
         gl.readPixels(
           (gl.drawingBufferWidth >> 1) - 12,
@@ -458,7 +477,14 @@ try {
       assert.deepEqual(await state(), paused)
       await key('Escape')
     }
-    await step(2.45)
+    // Inspect the last tick in the room and the first tick in vacuum.
+    // Both must render the real shell with the same camera.
+    const venting = await state()
+    await step(venting.failure.opened + 2.7 - venting.time - 1 / 60)
+    assert(!(await state()).failure.outside)
+    await draw('sill')
+    await step(1 / 60)
+    await draw('crossing')
     const outside = await state()
     assert.equal(outside.failure.stage, 'tumbling')
     assert.equal(outside.failure.pressure, 0)

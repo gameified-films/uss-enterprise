@@ -5,7 +5,7 @@ import { consoleDelay, crossDelay, faultOrigin, ventTime } from './encounter.js'
 import { fireballs } from './fire.js'
 import { injury } from './injury.js'
 import { deckY, helmZ, level } from '../deck.js'
-import { span, glassZ } from '../layout.js'
+import { span, glassZ, shellHeight } from '../layout.js'
 
 const hot = [1, 0.31, 0.041],
   white = [1, 0.81, 0.46],
@@ -509,7 +509,7 @@ function trailingWreckage(hit, age, shards, metal, reduced) {
     const t = age + 0.095 - h * (glass ? 1.26 : 1.58)
     if (t < -0.16) continue
     const x = hit.x * 0.48 + side * Math.sin(i * 38.3) * 2.09
-    const y = 1.72 + 0.68 * Math.cos(i * 13.67)
+    const y = (1.72 + 0.68 * Math.cos(i * 13.67)) * shellHeight
     const p = {
       x: x + side * (Math.sin(i * 23.17) * 4.97 + 1.04) * t,
       y: y + (0.37 + 5.18 * k) * t,

@@ -348,7 +348,9 @@ export function buildViewer(parent) {
     profile(g, m, a, z, b, z2)
   }
   // A backing enclosure stops light leaks behind the tapered corners.
-  box(g, graphite, 8.55, 3.58, 0.097, 0, 0, -0.159)
+  const backing = box(g, graphite, 8.55, 3.58, 0.097, 0, 0, -0.159)
+  backing.userData.dynamic = true
+  backing.name = 'Window backing'
   for (const side of [-1, 1]) {
     box(g, bone, 0.29, 3.33, 0.39, side * 4.216, 0, 0.141, 0.04)
     // Fasteners along the lower sill of the pressure frame.

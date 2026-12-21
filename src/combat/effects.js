@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { glassZ } from '../layout.js'
+import { glassZ, shellHeight } from '../layout.js'
 import { ease } from '../course.js'
 import { fireballs } from './fire.js'
 import { socket, plasmaTube, impactPoint, incomingPoint, deck, charging, chargeTime } from './encounter.js'
@@ -749,7 +749,7 @@ export function effects(scene, model) {
       for (const sign of [1, -1]) {
         const x = sign * near.x
         const power = visible * (sign === 1 ? 1 : 0.68) * (0.24 + Math.exp(-age * 0.57))
-        glow({ x, y: near.y + 0.21, z: near.z }, 2.31, amber, 0.95 * power)
+        glow({ x, y: near.y * shellHeight + 0.21, z: near.z }, 2.31, amber, 0.95 * power)
         glow({ x, y: 0.57, z: glassZ(x) - 0.24 }, 2.1, amber, 0.22 * power)
       }
       // Hot contact fragments vent through the same curve as the
@@ -759,7 +759,7 @@ export function effects(scene, model) {
         const dt = age + 0.13 - 1.74 * rand(h)
         if (dt < 0) continue
         const x = side * (0.36 + 4.65 * (rand(h + 1) - 0.5))
-        const origin = { x, y: 1.74 + 1.48 * (rand(h + 6) - 0.5), z: glassZ(x) }
+        const origin = { x, y: (1.74 + 1.48 * (rand(h + 6) - 0.5)) * shellHeight, z: glassZ(x) }
         const vx = side * (rand(h + 2) * 11 - 4.2),
           vy = 0.32 + rand(h + 3) * 6,
           vz = -4.9 - 6.9 * rand(h + 4)

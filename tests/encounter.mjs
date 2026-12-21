@@ -5,7 +5,7 @@ import { ejection, turnTime } from '../src/combat/ejection.js'
 import { damageLights, response } from '../src/combat/response.js'
 import { driftNacelle } from '../src/combat/nacelle.js'
 import { commandDeck } from '../src/combat/command-deck.js'
-import { glassZ, span, windshield } from '../src/layout.js'
+import { glassZ, shellHeight, span, windshield } from '../src/layout.js'
 import { findHold } from '../src/combat/handhold.js'
 import {
   encounter,
@@ -221,6 +221,8 @@ for (let i = 0; i < surface.count; i++) {
 }
 assert(Math.abs(surface.getX(0) + (windshield.width * span) / 2) < 1e-5)
 cabin.updateMatrixWorld(true)
+const top = new T.Box3().setFromObject(cabin).max.y
+assert(Math.abs(top - (5.049 * 70 / 27.1 - 11.35)) < 0.001, 'Shell must meet the original crown')
 // Both breach directions sweep past the bow, then frame the ship while the damaged
 // engine separates as one rigid body. Check every tick and reuse the
 // matrix across restarts to catch stale transforms.
@@ -232,7 +234,7 @@ for (const seed of [0.3, 0.85]) {
   const engine = f.nacelle
   const { side } = engine
   assert.equal(side, -Math.sign(f.point.x))
-  const ray = new T.Raycaster(new T.Vector3(f.point.x, f.point.y, -10), new T.Vector3(0, 0, 1))
+  const ray = new T.Raycaster(new T.Vector3(f.point.x, f.point.y * shellHeight, -10), new T.Vector3(0, 0, 1))
   const [front, inside] = ray.intersectObject(cabin)
   assert(front?.object === pane, 'Obstruction in front of the breach')
   assert(Math.abs(front.point.z - f.point.z) < 0.001)

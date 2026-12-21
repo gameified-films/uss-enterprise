@@ -1,9 +1,8 @@
 import * as T from 'three'
 import { batch, box, group, mesh, pipe, tau } from '../parts.js'
-import { glassZ, helmZ, span, windshield } from '../layout.js'
+import { glassZ, helmZ, shellHeight, span, windshield } from '../layout.js'
 
-// Work in bridge metres. The hull model is scaled and lowered at the end
-// of the build, so the virtual camera crosses this pane at failure.point.
+// Keep the rim flush with the glass. Taper the back toward the dome.
 const half = (windshield.width * span) / 2
 const sill = windshield.y - windshield.height / 2
 const lintel = windshield.y + windshield.height / 2
@@ -22,7 +21,11 @@ function course(parent, mat, rows, face = true, back = true) {
     const angle = turn + ((tau - 2 * turn) * (i - front)) / aft
     const ux = i <= front ? x / radius : Math.sin(angle)
     const uz = i <= front ? glassZ(x) / radius : -Math.cos(angle)
-    for (const [y, r] of rows) positions.push(r * ux, y, r * uz)
+    for (const [y, r] of rows) {
+      const flare = 1.52 * Math.max(0, 1 - y / lintel) * Math.max(0, 1 - Math.abs(r - radius) / 1.3)
+      const shell = r + flare * Math.min(1, Math.max(0, (uz + Math.cos(turn)) * 5))
+      positions.push(shell * ux, y, shell * uz)
+    }
     if (i === (face ? 0 : front)) continue
     const n = rows.length
     for (let k = positions.length / 3 - n; k < positions.length / 3 - 1; k++) {
@@ -52,8 +55,7 @@ export function commandDeck() {
     strip = paint(0x94caff, 0.2, 0.72)
   course(deck, skin, [
     [-0.12, 8.63],
-    [0.08, 8.39],
-    [0.23, 7.68],
+    [0.08, 8.82],
     [sill, radius],
   ])
   course(
@@ -125,7 +127,9 @@ export function commandDeck() {
     for (let k = 0; k < 3; k++) box(post, black, 0.275, 0.072, 0.55, 0, k - 1, 0.12)
     for (let i = 0; i < 11; i++) {
       const angle = s * (turn + 0.23 + i * 0.176)
-      const frame = group(deck, Math.sin(angle) * radius, 1.59, -Math.cos(angle) * radius, -angle)
+      const frame = group(deck, Math.sin(angle) * (radius + 0.78), 1.59, -Math.cos(angle) * (radius + 0.78), -angle)
+      frame.rotation.order = 'YXZ'
+      frame.rotation.x = 0.46
       box(frame, dark, 1.08, 0.45, 0.07)
       for (let j = -1; j <= 1; j++)
         box(frame, (i + j) % 4 ? strip : black, 0.26, 0.28, 0.035, j * 0.32, 0, -0.04)
@@ -192,5 +196,7 @@ export function commandDeck() {
     }
   }
   batch(deck)
+  // Keep fracture coordinates in cabin metres and fit the exterior elevation.
+  deck.scale.y = shellHeight
   return { deck, pane }
 }

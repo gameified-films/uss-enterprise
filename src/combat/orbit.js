@@ -4,8 +4,9 @@ import { shellMap, skinMap } from '../../cinematic/paint.js'
 import { celestial } from '../celestial.js'
 import { voyage } from '../voyage.js'
 import { maxScars, ventTime } from './encounter.js'
-import { plating } from './plating.js'
+import { bowPaint, plating } from './plating.js'
 import { driftNacelle } from './nacelle.js'
+import { shellHeight } from '../layout.js'
 import { commandDeck } from './command-deck.js'
 import { fracture } from './fracture.js'
 import { bridgeSkin } from './bridge-skin.js'
@@ -49,13 +50,13 @@ export function* orbitView(renderer, scene, uniforms) {
     fragmentShader: `
       varying vec3 P;
       const float PI=3.14159265;
-      #define OUTBOARD
       ${fracture}
       void main(){
         vec3 tint=vec3(.025,.07,.118)+.046*P.y;
-        float crush=exp(-6.*min(abs(P.y-.36),abs(P.y-3.03)));
+        vec2 glass=vec2(P.x,P.y/${shellHeight});
+        float crush=exp(-6.*min(abs(glass.y-.36),abs(glass.y-3.03)));
         tint*=1.-.83*crush;
-        gl_FragColor=vec4(fracturedGlass(tint,tint,P.xy),1.);
+        gl_FragColor=vec4(fracturedGlass(tint,tint,glass),1.);
       }`,
   })
   for (const e of nacelles) {
@@ -90,6 +91,7 @@ export function* orbitView(renderer, scene, uniforms) {
     const key = mat.id + ':' + side
     if (!cache.has(key)) {
       const m = new T.ShaderMaterial({
+        defines: mat.userData.drydock ? { BOW: 1 } : {},
         uniforms: {
           ...uniforms,
           nacelle,
@@ -130,8 +132,18 @@ export function* orbitView(renderer, scene, uniforms) {
           uniform vec4 scars[MAX_SCARS];
           ${grain}
           ${plating}
+          #ifdef BOW
+          uniform float destination,heading;
+          uniform vec3 courseView,spill;
+          uniform vec4 flight;
+          ${bowPaint}
+          #endif
+          const float shellHeight = ${shellHeight};
           ${bridgeSkin}
           void main(){
+            // The full-size room occupies the centre until the camera clears
+            // the opening. Keep the collar, but never draw the roof inside it.
+            if(rupture.w<ventTime && dot(P.xz,P.xz)<55. && P.y>-.1)discard;
             vec3 n=normalize(N),v=normalize(cameraPosition-P);
             vec3 key=normalize(vec3(-.58,.72,-.42));
             vec3 rim=normalize(vec3(.62,.42,.19));
@@ -198,6 +210,16 @@ export function* orbitView(renderer, scene, uniforms) {
               col*=.19+.81*smoothstep(3.,11.,dist);
               col+=vec3(1.,.25,.04)*grain*max(0.,1.-dist*.1);
             }
+            #ifdef BOW
+            // Keep the bow markings in ship space. At oblique angles
+            // retain the hull map's registry and the lit rim hardware.
+            if(P.z<0.) {
+              float forward=1.-smoothstep(.55,1.32,atan(abs(P.x),-P.z));
+              float high=smoothstep(5.,21.,cameraPosition.y);
+              vec3 enamel=bowPaint(P.xz,-v);
+              col=mix(col,enamel,forward*(1.-.86*high));
+            }
+            #endif
             if(assembly==0. && P.y>-10.2 && length(P.xz)<71.){
               float hull=1.;
               breakPlating(P.xz,col,hull);
@@ -257,5 +279,5 @@ export function* orbitView(renderer, scene, uniforms) {
   scene.add(sky)
   if (renderer.extensions.has('KHR_parallel_shader_compile')) renderer.compileAsync(scene, camera)
   ship.visible = sky.visible = false
-  return { ship, sky, moveDrive }
+  return { ship, sky, deck, moveDrive }
 }

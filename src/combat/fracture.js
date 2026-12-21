@@ -50,11 +50,8 @@ vec3 fracturedGlass(vec3 space, vec3 pane, vec2 p){
   float rim=.345+.205*mix(v,w,t)+.045*sin(a*.785398)+.032*cos(a*.392699)+.027*abs(fract(2.*a+v)-.5);
   // The first plug lets go, then a wide irregular section delaminates.
   float d=min(r-hole*rim,1.48*ripple);
-  #ifdef OUTBOARD
-  // Both sides of the pane expose the same irregular opening. Outside,
-  // leave the depth buffer open to the deck and consoles behind the glass.
-  if (d < -.015) discard;
-  #endif
+  // Keep depth open on both sides for debris passing through the tear.
+  if (hole > 0. && d < -.015) discard;
   // The remaining teeth are a few centimetres thick. A pale interior
   // facet and a deep blue bevel make the open sky read through the tear.
   float bevelFacet=sliver(key+floor(angle*3.));

@@ -9,7 +9,7 @@ float seamLine(float u, float width) {
 void dressBridge(vec3 p, vec3 n, inout vec3 col){
   float r=length(p.xz);
   float a=atan(abs(p.x),-p.z);
-  if(p.y>4.24 && r<2.89) {
+  if(p.y>2.66 && r<2.89) {
     // Glazed observation cap. The ribs disappear in the distance.
     float ring=seamLine(r*.82,.023);
     float rib=seamLine(a*3.81972,.018);
@@ -31,12 +31,12 @@ void dressBridge(vec3 p, vec3 n, inout vec3 col){
   float paint=(alloy.r-.5)*.25+(alloy.b-.5)*.25*key;
   float aa=1.-smoothstep(.4,1.3,fwidth(tile.x)+fwidth(tile.y));
   float fade=1.-smoothstep(15.,18.2,r);
-  float cabin=step(-5.19,p.z)*step(abs(p.x),4.93)*step(p.z,.41)*step(p.y,3.15)*step(.0,p.y);
+  float cabin=step(-5.19,p.z)*step(abs(p.x),4.93)*step(p.z,.41)*step(p.y,3.15*shellHeight)*step(.0,p.y);
   float dark=1.-.19*exp(-abs(r-8.65)*2.1)-.23*exp(-abs(r-4.05)*3.4);
   float finish=clamp(.88+dry*2.05+paint*aa-.33*join+.19*fine,.28,1.38);
   col*=mix(1.,finish*dark,fade*(1.-.79*min(emission,1.)));
   // Carbon splashes radiate from the strike along the top and lower flange.
-  vec3 q=p-vec3(.97*rupture.x,1.71,-6.23);
+  vec3 q=p-vec3(.97*rupture.x,1.71*shellHeight,-6.23);
   vec2 st=vec2(q.x,q.y+.87*q.z);
   vec3 grain=fog(st*2.14+p.y).rgb;
   vec3 soot=fog(st*8.9+2.*grain.rb).rgb;
@@ -60,7 +60,7 @@ void dressBridge(vec3 p, vec3 n, inout vec3 col){
     col+=vec3(1.,.27,.038)*(emission+.15*max(0.,-n.y))*heat;
   }
   if(cabin>.5) {
-    float console=length(vec3(abs(p.x)-1.12,p.y-1.113,p.z+1.866));
+    float console=length(vec3(abs(p.x)-1.12,p.y-1.113*shellHeight,p.z+1.866));
     float c=exp(-console*1.35);
     col+=vec3(1.4,.29,.035)*(c*(.21+.79*soot.b)+emission)*glint*(.22+heat);
   }

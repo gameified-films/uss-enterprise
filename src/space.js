@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { combatUniforms } from './combat/exterior.js'
 import { maxScars } from './combat/encounter.js'
-import { plating } from './combat/plating.js'
+import { bowPaint, plating } from './combat/plating.js'
 import { fracture } from './combat/fracture.js'
 import damage from './combat/damage.glsl?raw'
 import driveField from './drive.glsl?raw'
@@ -129,10 +129,7 @@ const fragmentShader = /* glsl */ `
     return c;
   }
 
-  float stripe(float distanceToLine, float width) {
-    float aa = max(fwidth(distanceToLine)*.5,.00001);
-    return 1. - smoothstep(width-aa,width+aa,abs(distanceToLine));
-  }
+  ${bowPaint}
 
   // The shallow forward saucer slopes away from the bridge. Intersect the
   // deck in world units so the bow moves against the stars when leaning in.
@@ -155,77 +152,8 @@ const fragmentShader = /* glsl */ `
         hit=cameraPosition.xz+dist*ray.xz;
       }
     }
-    float radial = length(hit);
-    float a = atan(hit.x,-hit.y);
-    float sect = a * 22.91831; // 144 radial frames
-    float layer = radial * .48;
-    float noise = fract(sin(dot(floor(vec2(sect,layer)),vec2(34.15,83.6)))*452.49);
-    float bands = stripe(fract(layer+.5)-.5,.010);
-    float frames = stripe(fract(sect*.25+.5)-.5,.003);
-    float strips = stripe(fract(sect+.5)-.5,.009);
-    float seam = stripe(fract(layer*.2+.5)-.5,.010);
-    float mark = stripe(abs(a)-.18,.004);
-    vec3 plating = vec3(.51,.575,.679)*(.84+.15*noise);
-    plating *= 1.-(.16*bands+.13*strips+.43*frames+.35*seam);
-    float lane = stripe(a,.046);
-    float spine = stripe(a,.031);
-    plating = mix(plating,vec3(.13,.17,.23),lane*.88);
-    plating += spine*(.088+.07*noise);
-    plating += stripe(abs(a)-.039,.0017)*vec3(.33,.48,.61);
-    float rim = stripe(radial-67.,.24);
-    plating += vec3(.21,.22,.25)*rim;
-    plating = mix(plating,vec3(.41,.135,.09),mark*.85);
-    float bay = stripe(radial-48.,1.18)*stripe(fract(sect*.125)-.5,.24);
-    plating *= 1.-bay*.78;
-    float windows = stripe(fract(sect*2. + .5)-.5,.28) * stripe(radial-48.,.48);
-    plating += bay*windows*vec3(.5,.73,.95);
-    // Bright silver reflection on the curved paint, and deck running lights.
-    float glintX = destination<.5 ? -.086 : destination<1.5 ? -.29 : destination<2.5 ? .156 :
-                  destination<3.5 ? -.172 : destination<4.5 ? .048 : destination<5.5 ? -.113 : destination<6.5 ? .122 : -.36;
-    glintX=(glintX+courseView.x-heading*.86)*(1.-flight.x);
-    float spec = exp(-16.*abs(ray.x-glintX+a*.24+.022*(noise-.5)));
-    spec *= (.08+.89*smoothstep(10.,60.,radial))*(.6+.4*noise);
-    float inset = stripe(radial-25.,1.42)*stripe(fract(sect*.0625)-.5,.25);
-    float lip = stripe(radial-26.34,.14)*stripe(fract(sect*.0625)-.5,.25);
-    plating *= 1.-inset*.77;
-    plating += lip*vec3(.44,.52,.6);
-    plating += inset*stripe(fract(sect*1.5)-.5,.34)*stripe(radial-25.6,.24)*vec3(.62,.84,1.);
-    plating *= .42+.59*smoothstep(14.,70.,radial);
-    vec3 highlight=mix(vec3(1.,.92,.81),vec3(.51,.81,1.),flight.x);
-    if(destination>.5)highlight=mix(vec3(.42)+spill*2.,highlight,flight.x);
-    plating += (.83+.17*noise)*highlight*spec;
-    plating += vec3(.07,.11,.17)*exp(-6.*abs(ray.x-glintX));
-    plating += vec3(.35,.74,1.) * stripe(abs(a)-.031,.002)*stripe(fract(layer*.25)-.5,.09);
-    // Inlaid running strips and the breaks between the detachable rim panels.
-    float grating=stripe(radial-55.,2.1)*stripe(fract(sect*.125)-.50,.15);
-    float grille=stripe(fract(sect*3.)-.50,.33);
-    plating *= 1.-grating*(.31+.27*grille);
-    plating += grating*grille*stripe(radial-55.,.25)*vec3(.61,.72,.86);
-    float bays=stripe(fract(sect*.25)-.5,.213);
-    plating *= 1.-.67*bays*stripe(radial-64.,.59);
-    plating += vec3(.61,.80,.91)*stripe(radial-64.,.27)*bays*stripe(fract(sect*4.)-.5,.25);
-    plating += vec3(.31,.38,.46)*stripe(radial-65.34,.137);
-
-    // Drydock paint uses a mirrored angular coordinate and logarithmic distance.
-    // All surface details follow the original ray intersection, including in motion.
-    vec2 hullUV=vec2(abs(a)*.63661977,log(max(radial,6.)/6.)*.4024296);
-    float surf=texture2D(bow,hullUV).r-.502;
-    float protect = (1.-.90*inset)*(1.-.93*bay)*(1.-.85*mark)*(1.-.61*lane)*(1.-smoothstep(49.,69.,radial));
-    float pearlescence=exp(-4.3*abs(ray.x+.086+a*.24));
-    vec3 detail = plating * 1.22 * surf;
-    detail+=vec3(.15,.19,.25)*pearlescence*0.73*surf;
-    plating+=detail*protect;
-
-    // Interrupted brass trim just inside the red stripes.
-    float local=abs(sect);
-    float grid=fract(local);
-    float ticks=stripe(grid-.225,.066)*stripe(fract(local*28.)-.5,.26);
-    float brass=ticks*stripe(fract(layer)-.74,.026)*stripe(fract(local*.25)-.3125,.1);
-    brass+=stripe(abs(a)-.173,.0011)*stripe(fract(layer*.333)-.5,.41);
-    plating=mix(plating,vec3(.71,.47,.209)*(.65+.32*smoothstep(13.,49.,radial)),brass*.78*protect);
-
-    float hull = 1.-smoothstep(69.65,70.,radial);
-    plating+=spill*(.09+.35*smoothstep(10.,72.,radial)+.32*spec);
+    vec3 plating=bowPaint(hit,ray);
+    float hull=1.-smoothstep(69.65,70.,length(hit));
     if(wounds>0) breakPlating(hit,plating,hull);
     if(battleTime>=0. && hull>0.)plating+=passingLight(cameraPosition+ray*dist)*(.35+plating*.67);
     deckHit=vec2(-dist*ray.z,hull);
@@ -334,7 +262,9 @@ const fragmentShader = /* glsl */ `
     }
     vec2 deckHit;
     color = saucer(color,ray,deckHit);
-    color = battleView(color,ray,deckHit);
+    // The external scene already fills the opening during decompression.
+    // Keep the last offscreen battle texture out of the remaining shards.
+    if(rupture.w<=0.)color = battleView(color,ray,deckHit);
     if(destination<.5 && flight.x<1.) color += sunrise(p - sun, altitude)*(1.-flight.x);
     vec3 coated = color*vec3(.956,.987,1.) + glazing(ray);
     color = rupture.z>0. ? fracturedGlass(color,coated,world.xy) : coated;

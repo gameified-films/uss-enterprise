@@ -76,6 +76,7 @@ function start() {
   const damage = bridgeDamage(wreckage, reduced)
   const eject = ejection(reduced, room.seats)
   const glass = room.room.getObjectByName('Forward observation glass').material.uniforms
+  const backing = room.room.getObjectByName('Window backing')
   const cull = bridgeVisibility(room.room, room.effects.hud)
   const simplify = movementDetail(room.room, software)
   const ui = controls(room.effects)
@@ -156,7 +157,7 @@ function start() {
       // Build the hull incrementally during the finishing salvos. Only the
       // final flight needs the exterior. Leave normal battles lightweight.
       const outside = battle.failure.outside
-      prepareEncounter(renderer, glass, !!outside)
+      prepareEncounter(renderer, glass, !!battle.failure.opened)
       if (battle.failure.opened) {
         const { eye, time, hand } = eject(camera, battle, t, nav.seated)
         updateSpace(time, room.effects.group.visible, warp.frame, sky, warp.view)
@@ -182,9 +183,20 @@ function start() {
           const showHUD = hud.visible
           hud.visible = false
           if (hand) scene.add(hand)
+          // Keep the ship and its depth under the shattered pane. The same
+          // camera renders the cabin until it crosses into open space.
+          const background = scene.background
+          const clear = renderer.autoClear
+          const showBacking = backing.visible
+          scene.background = null
+          backing.visible = false
+          renderer.autoClear = false
           try {
             renderer.render(scene, eye)
           } finally {
+            renderer.autoClear = clear
+            scene.background = background
+            backing.visible = showBacking
             hud.visible = showHUD
             if (hand) scene.remove(hand)
           }

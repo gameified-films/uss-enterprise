@@ -308,11 +308,9 @@ export function flagship(live = null) {
     ],
     true,
   )
-  // The live bridge fits the full-height pane and a recessed cabin between
-  // the collar and roof. The opening recording keeps its original elevation.
-  const roof = live ? group(g, 0, 0.61, 0) : g
+  // Keep the original crown elevation in both the live and recording models.
   loft(
-    roof,
+    g,
     white,
     [
       ...(live
@@ -334,10 +332,10 @@ export function flagship(live = null) {
   ring(g, alloy, 5.966, 3.991, 0.042, true)
   ring(g, rim, 3.336, 4.405, 0.085, true)
   if (!live) ring(g, carbon, 2.37, 5.003, 0.043, true)
-  ring(roof, alloy, 1.431, 5.24, 0.031, true)
-  ring(roof, chrome, 1.044, 5.44, 0.042, true)
-  bulb(roof, glass, 0, 5.412, 0, 1.127, 0.218, 1.127)
-  bulb(roof, light, 0, 5.545, 0, 0.59, 0.082, 0.59)
+  ring(g, alloy, 1.431, 5.24, 0.031, true)
+  ring(g, chrome, 1.044, 5.44, 0.042, true)
+  bulb(g, glass, 0, 5.412, 0, 1.127, 0.218, 1.127)
+  bulb(g, light, 0, 5.545, 0, 0.59, 0.082, 0.59)
   if (!live) {
     for (let i = -4; i <= 4; i++) {
       pane(g, 2.899, 4.769, pi + i * 0.109, 0.267, 0.181, i === 0 ? ion : light)
@@ -373,7 +371,7 @@ export function flagship(live = null) {
     [-4.58, 2.61, 0.073, ion],
     [-4.985, 1.316, 0.055, light],
   ])
-    ring(y > 5 ? roof : g, m, r, y, d, true, 112)
+    ring(g, m, r, y, d, true, 112)
   for (let i = 0; i < 36; i++) {
     const slice = group(g, 0, 0, 0, (i * tau) / 36)
     if (i % 3 !== 1) {
@@ -389,7 +387,7 @@ export function flagship(live = null) {
         box(slice, lit ? ion : rim, 0.144, 0.02, 0.091, 0, 4.18, 4.644 + j * 0.13)
       }
       // A few of the roof louvres above the opening have been torn loose.
-      const crown = group(roof, 0, 0, 0, (i * tau) / 36)
+      const crown = group(g, 0, 0, 0, (i * tau) / 36)
       box(crown, rim, 0.182, 0.042, 0.498, 0, 5.072, 1.911)
       box(crown, seal, 0.141, 0.023, 0.443, 0, 5.098, 1.911)
       if (i === 17 || i === 20) continue
