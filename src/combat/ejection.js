@@ -3,8 +3,19 @@ import { ease } from '../course.js'
 import { findHold, makeGlove } from './handhold.js'
 import { consoleDelay, releaseTime, tumbleTime, ventTime } from './encounter.js'
 
-// Finish the turn before the first exterior round lands at 0.9 seconds.
-export const turnTime = 0.8
+export const turnTime = 1
+
+// Integrate a smooth acceleration and braking ramp. Both angular speed
+// and acceleration match the steady sections at either end of the turn.
+function turnProgress(seconds) {
+  const t = T.MathUtils.clamp(seconds / turnTime, 0, 1)
+  const ramp = 0.32
+  const x = Math.min(t, 1 - t)
+  const u = x / ramp
+  const area = x < ramp ? x * u * u * (1 - 0.5 * u) : x - 0.5 * ramp
+  const progress = area / (1 - ramp)
+  return t < 0.5 ? progress : 1 - progress
+}
 
 // The loose panels and the eye share the pressure jet's velocity in the
 // ship frame. Once past the lip they coast, independent of the view.
@@ -80,7 +91,7 @@ export function ejection(reduced, seats = []) {
         // looking down at the grip.
         const look = eye.quaternion.clone()
         const aim = hold.point.clone()
-        aim.y += hold.kind === 'armrest' ? 0.169 + 0.047 * strain : 0.105 + 0.025 * strain
+        aim.y += hold.kind === 'armrest' ? 0.137 + 0.03 * strain : 0.105 + 0.025 * strain
         if (hold.kind === 'armrest') aim.z -= 0.082 * strain
         eye.lookAt(aim)
         if (!reduced) eye.rotateZ(side * tension * (0.048 + 0.008 * Math.sin(32 * age)))
@@ -94,10 +105,10 @@ export function ejection(reduced, seats = []) {
       const depression = 0.568 - 0.087 * portrait
       const bank = 0.192 - 0.34 * ease(0, 4.66, seconds) + 0.18 * ease(4.66, tumbleTime, seconds)
       const yaw = side * (Math.PI - 0.209 - (reduced ? 0 : 0.035 * Math.sin(seconds * 0.57)))
-      const turn = reduced ? 1 : ease(0, turnTime, seconds)
+      const turn = reduced ? 1 : turnProgress(seconds)
       const tilt = -0.303 - (depression - 0.303) * settle
       eye.rotation.set(
-        reduced ? -depression : T.MathUtils.lerp(pitch, tilt, turn) - 0.11 * Math.sin(turn * Math.PI),
+        reduced ? -depression : T.MathUtils.lerp(pitch, tilt, turn) - 0.062 * Math.sin(turn * Math.PI),
         yaw * turn,
         reduced ? 0 : T.MathUtils.lerp(roll, side * bank, turn),
         'YXZ',

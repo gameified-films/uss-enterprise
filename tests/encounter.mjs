@@ -253,7 +253,7 @@ for (const seed of [0.3, 0.85]) {
         angle = 0,
         sweep = 0,
         distance = 0
-      assert(turnTime < 0.9)
+      let lastSpeed = 0
       const seam = path(camera, { time: f.outside, failure: { ...f, outside: 0 } }, f.outside).eye
       const exit = seam.quaternion.clone()
       const exitFov = seam.fov
@@ -268,11 +268,16 @@ for (const seed of [0.3, 0.85]) {
         }
         if (reduced || i >= turnTime * 60)
           assert(Math.abs(target.x) < 0.24 && Math.abs(target.y) < 0.42 && Math.abs(target.z) < 1)
+        // Keep the bridge in view by the first exterior impact, even in portrait.
+        if (i === 54) assert(Math.abs(target.x) < 0.28 && Math.abs(target.y) < 0.42 && Math.abs(target.z) < 1)
         if (!reduced && i === turnTime * 30) assert(eye.getWorldDirection(new T.Vector3()).x * side > 0.9)
         if (previous) {
           const delta = previous.angleTo(eye.quaternion)
           if (!reduced && i <= turnTime * 60) {
-            assert(delta < 0.096)
+            assert(delta < 0.074 && Math.abs(delta - lastSpeed) < 0.006)
+            if (i === 1) assert(delta < 0.0003)
+            if (i === turnTime * 60) assert(delta < 0.0015)
+            lastSpeed = delta
             sweep += delta
           } else {
             assert(delta < 0.0025)
@@ -347,10 +352,22 @@ for (const side of [-1, 1]) {
   assert.equal(Math.sign(anchor.x), side)
   camera.position.set(-2, 1.8, 0)
   assert(render(1.31).hand.position.distanceTo(anchor) < 0.026)
-  for (const mesh of hand.children) {
-    assert(mesh.count <= mesh.instanceMatrix.count)
-    assert(mesh.instanceMatrix.array.every(Number.isFinite))
+  const [suit] = hand.children
+  const { position, normal } = suit.geometry.attributes
+  const indices = suit.geometry.index
+  assert(indices.count > 0 && indices.array.every(i => i < position.count))
+  const held = position.array.slice()
+  for (const age of [1.4, releaseTime, releaseTime + 0.14, releaseTime + 0.32]) {
+    assert.equal(render(age).hand, hand)
+    assert.equal(suit.geometry.index, indices)
+    assert(position.array.every(Number.isFinite) && normal.array.every(Number.isFinite))
   }
+  assert(!held.every((v, i) => v === position.array[i]), 'Fingers must unfold on release')
+  render(1.31)
+  assert.deepEqual(position.array, held, 'The pose should depend only on simulation time')
+  const front = findHold({ x: 0, y: 2.03, z: 2.95 }, null, seats, side)
+  const back = findHold({ x: 0, y: 2.03, z: 2.29 }, null, seats, side)
+  assert(front.point.z < 2.52 && back.point.z > 2.65)
   assert(!render(releaseTime + 0.5).hand)
   assert(render(ventTime).eye.position.distanceTo(f.point) < 1e-6)
 }
