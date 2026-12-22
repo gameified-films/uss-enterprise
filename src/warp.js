@@ -1,5 +1,6 @@
 import './warp.css'
 import { commandDeck } from './combat/command.js'
+import { restoreShields, shipCondition } from './combat/encounter.js'
 import { approachFor } from './approach.js'
 import { arrivalRoll, settleSeconds } from './inertia.js'
 import { systems, duration, drop, exitHit, transitDelay, recovery, bearing, flightFrame } from './course.js'
@@ -27,6 +28,7 @@ export function createWarp(ui, reduced, manual) {
     aboard = false,
     running = false,
     evacuation = null,
+    ship = null,
     elapsed = 0,
     cancelled = null,
     automatic = false
@@ -45,7 +47,7 @@ export function createWarp(ui, reduced, manual) {
     arrivalAge = Infinity
   let frame = { system: 0 },
     baseBearing = 84
-  const battle = commandDeck(ui, manual, (action, ship) => {
+  const battle = commandDeck(ui, manual, (action, state) => {
     if (action === 'eject') {
       nav.unlock()
       nav.reset()
@@ -56,11 +58,15 @@ export function createWarp(ui, reduced, manual) {
       nav.unlock()
       nav.combatView()
     }
+    if (action === 'course' || action === 'retreat') {
+      // Keep the ship when the tactical controls and target go away.
+      retain(state)
+    }
     if (action === 'retreat') {
       target = 0
-      engageWarp(ship)
+      engageWarp(state)
     } else if (action === 'course') {
-      ui.notice('Repair complete · Course control')
+      ui.notice('Course control · Hull ' + ship.hull + '%')
       update()
     }
     view.focus({ preventScroll: true })
@@ -85,6 +91,18 @@ export function createWarp(ui, reduced, manual) {
   function announce(message) {
     if (status.textContent !== message) status.textContent = message
   }
+  const shipStatus = el('shipStatus')
+  function retain(state) {
+    ship = shipCondition(state)
+    el('hullStatus').textContent = ship.hull + '%'
+    shipStatus.classList.toggle('critical', ship.hull <= 20)
+    showShields()
+  }
+  function showShields() {
+    const value = Math.ceil(ship.shield) + '%'
+    const meter = el('shieldStatus')
+    if (meter.textContent !== value) meter.textContent = value
+  }
   // The voyage belongs to the ship. Only the controls belong to the seat.
   const playing = () => !el('experience').inert && !document.hidden
   const isOpen = () => aboard && playing()
@@ -95,6 +113,7 @@ export function createWarp(ui, reduced, manual) {
   function update() {
     dirty = true
     panel.hidden = !aboard || battle.active
+    shipStatus.hidden = !ship
     tray.classList.toggle('captain', aboard)
     tray.classList.toggle('travelling', running)
     el('replay').disabled = running || battle.active
@@ -230,7 +249,8 @@ export function createWarp(ui, reduced, manual) {
     endFlightSound()
     if (!aborted && systems[current].hostile) {
       arrivalAge = Infinity
-      battle.start(automatic)
+      battle.start(automatic, ship)
+      ship = null
       if (aboard) nav.combatView(true)
     }
     dirty = true
@@ -245,9 +265,9 @@ export function createWarp(ui, reduced, manual) {
     if (elapsed >= (cancelled === null ? duration + extra : cancelled + recovery(cancelled))) return finish()
     frame = flightFrame(current, target, elapsed, reduced, cancelled, extra)
     if (evacuation) {
-      // The order has already succeeded. Let the last sparks die down,
-      // carrying damage through the turn until the return jump to Sol.
-      evacuation.time = evacuation.end + elapsed
+      // Fade out the encounter on departure. Damage belongs to the ship.
+      evacuation.time = ship.time
+      evacuation.shield = ship.shield
       if (frame.arrival) evacuation = null
     }
     frame.bearing = bearing(baseBearing, target, frame.heading, frame.arrival)
@@ -280,6 +300,13 @@ export function createWarp(ui, reduced, manual) {
       dirty ||= moving
       return
     }
+    if (ship) {
+      ship.time += dt
+      if (ship.shield < 100) {
+        restoreShields(ship, dt)
+        showShields()
+      }
+    }
     if (!running) return
     elapsed += dt
     if (cancelled === null && !reduced && elapsed >= drop + extra) {
@@ -294,7 +321,7 @@ export function createWarp(ui, reduced, manual) {
   function tick(dt) {
     if (!manual) {
       if (running) syncTime()
-      else if (battle.active || roll.seconds < settleSeconds + 0.5 || arrivalAge < 7)
+      else if (battle.active || ship || roll.seconds < settleSeconds + 0.5 || arrivalAge < 7)
         advance(battle.active ? Math.min(0.25, dt) : dt)
     }
     const refresh = running || dirty
@@ -307,6 +334,7 @@ export function createWarp(ui, reduced, manual) {
     battle.enable(false)
     running = false
     evacuation = null
+    ship = null
     target = null
     aboard = false
     pointerBack = false
@@ -382,6 +410,9 @@ export function createWarp(ui, reduced, manual) {
     },
     get encounter() {
       return battle.state ?? evacuation
+    },
+    get ship() {
+      return battle.state ?? ship
     },
     get view() {
       return frame.arrival ? inbound : orbit

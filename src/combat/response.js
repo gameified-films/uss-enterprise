@@ -157,6 +157,7 @@ export function response(s, reduced) {
     const flash = 3.7 * Math.exp(-a * 8) + 1.13 * Math.exp(-Math.abs(a - 0.61) * 13)
     damageLights.feeds.value[i].set(p.x, p.y, p.z, flash * dim)
   }
+  if (!s.phase) return
   function light(u, p, power) {
     if (u.value.w < power * dim) u.value.set(p.x, p.y, p.z, power * dim)
   }

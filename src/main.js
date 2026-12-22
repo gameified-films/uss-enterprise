@@ -158,7 +158,8 @@ function start() {
     const { bank = 0, lateral = 0, load = 0, stretch = 0, rumble = 0 } = warp.frame
     if (warp.running && systems[warp.destination]?.hostile) prepareEncounter(renderer)
     const battle = warp.encounter
-    response(battle, reduced)
+    const ship = battle ?? warp.ship
+    response(ship, reduced)
     if (battle?.failure) {
       // Build the hull incrementally during the finishing salvos. Only the
       // final flight needs the exterior. Leave normal battles lightweight.
@@ -321,15 +322,15 @@ function start() {
     drawEncounter(
       renderer,
       camera,
-      battle,
+      ship,
       quick,
       reduced,
       room.effects.group.visible,
       room.effects.hud.visible,
       spill.value,
     )
-    damage(battle)
-    updatePanels(t, battle, reduced)
+    damage(ship)
+    updatePanels(t, ship, reduced)
     room.effects.update(camera, reduced ? 0 : t, nav.aperture)
     audioPosition(camera, nav.aperture, battle?.failure?.pressure)
     listenToBattle(battle, camera)

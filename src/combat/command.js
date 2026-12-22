@@ -85,12 +85,12 @@ export function commandDeck(ui, manual, navigate) {
     aboard = on
     sync()
   }
-  function start(automatic = false) {
+  function start(automatic = false, ship = null) {
     release()
     quietBattle()
     result = ''
     const initial = automatic === true ? { helm: true, tactical: true, shields: true } : automatic || {}
-    match = encounter(manual ? (0.3 + count * 0.313) % 1 : Math.random(), battleSound, initial)
+    match = encounter(manual ? (0.3 + count * 0.313) % 1 : Math.random(), battleSound, initial, ship)
     count++
     tactical = true
     ui.escape()
@@ -131,11 +131,12 @@ export function commandDeck(ui, manual, navigate) {
       tactical = !tactical
       navigate('focus')
     } else if (result && action === 'retry') {
-      start(match.state.crew.assigned)
+      start(match.state.crew.assigned, match.state)
       navigate('focus')
     } else if (result && action === 'course') {
+      const ship = match.state
       stop()
-      navigate('course')
+      navigate('course', ship)
     } else if (!end && (action === 'crew' || stations.includes(action))) {
       const { assigned } = match.state.crew
       ui.showControls()
@@ -479,7 +480,7 @@ export function commandDeck(ui, manual, navigate) {
       const summary = s.interrupted
         ? s.interrupted + ' heavy ' + (s.interrupted === 1 ? 'attack' : 'attacks') + ' interrupted.'
         : 'Kharon is clear.'
-      text(el('resultNote'), summary + ' Repair the hull and set a course.')
+      text(el('resultNote'), summary + ' Hull at ' + s.hull + '%. Only shields recharge.')
     }
     sync()
   }

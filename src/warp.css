@@ -52,6 +52,34 @@
   font-weight: 600;
   color: white;
 }
+#shipStatus {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 9px;
+  border-top: 1px solid #a5d8fa30;
+  padding-top: 8px;
+  color: #bdd6e8;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+#shipStatus b {
+  margin-left: 3px;
+  color: #8be6ff;
+}
+#shipStatus #hullStatus {
+  color: #ffd395;
+}
+#shipStatus.critical #hullStatus {
+  color: #ff947f;
+}
+@media (max-height: 500px) {
+  #shipStatus {
+    margin-top: 5px;
+    padding-top: 4px;
+  }
+}
 #course kbd {
   min-width: 18px;
   height: 19px;

@@ -560,13 +560,20 @@ export function effects(scene, model) {
     fast = quick
     streak = flare
     dim = reduced ? 0.29 : 1
-    ripple(s, dim)
     camDistance.copy(cam.position)
     light.begin(cam)
     debris.begin()
     fire.begin()
     const t = s.time
     for (const scar of s.scars) debris.fracture(scar, t - scar.born)
+    if (!s.phase) {
+      model.visible = false
+      fire.flush()
+      light.flush()
+      debris.flush()
+      return
+    }
+    ripple(s, dim)
     const energy = !s.nextVolley || (s.end && !s.failure) ? 0 : 1 - ease(0, 1.2, s.nextVolley - t)
     const { uniforms: u } = model.material
     u.clock.value = t

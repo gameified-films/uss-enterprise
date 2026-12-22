@@ -44,7 +44,10 @@ function makeScene(renderer) {
   // Queue compilation during the turn without clearing or drawing the
   // player’s canvas. Unsupported drivers still compile on the first draw.
   if (renderer.extensions.has('KHR_parallel_shader_compile')) renderer.compileAsync(scene, camera)
-  let orbit, generator
+  let orbit, generator, cooledHull
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    cooledHull = null
+  })
   function preload(uniforms, finish) {
     if (orbit) return
     generator ??= orbitView(renderer, scene, uniforms)
@@ -54,6 +57,13 @@ function makeScene(renderer) {
     } while (finish && !orbit)
   }
   function render(eye, s, quick, flare, reduced, wreckage) {
+    // The torn ribs stop changing as they cool. The forward cone stays
+    // aligned with the ship, so looking around from the same spot is free.
+    const height = quick ? 320 : Math.min(1050, Math.max(540, Math.round(renderer.domElement.height * 0.98)))
+    const cooled = !s.phase && s.time - s.scars.at(-1).born > 18
+    if (cooled && cooledHull === s && camera.position.equals(eye.position) && buffer.height === height)
+      return buffer.texture
+    cooledHull = null
     if (s.failure?.opened) {
       const { ship, sky, deck, moveDrive } = orbit
       const drift = moveDrive(s.failure.nacelle, s.time)
@@ -70,7 +80,6 @@ function makeScene(renderer) {
       }
       return
     }
-    const height = quick ? 320 : Math.min(1050, Math.max(540, Math.round(renderer.domElement.height * 0.98)))
     buffer.setSize(Math.ceil(height * aspect), height)
     camera.position.copy(eye.position)
     camera.updateMatrixWorld()
@@ -86,6 +95,7 @@ function makeScene(renderer) {
       renderer.setRenderTarget(previous)
       renderer.setClearColor(bg, alpha)
     }
+    if (cooled) cooledHull = s
     return buffer.texture
   }
   return { preload, render }
@@ -99,13 +109,24 @@ export function prepareEncounter(renderer, uniforms, finish = false) {
 
 export function drawEncounter(renderer, camera, s, quick, reduced, flare, hud, spill, wreckage) {
   const u = combatUniforms
-  u.battleTime.value = s ? s.time : -1
+  u.battleTime.value = s?.phase ? s.time : -1
   u.wounds.value = s ? s.scars.length : 0
   alertLamps.value = 0
   u.impulseOffset.value.set(0, 0)
   u.rupture.value.set(0, 0, 0, 0)
+  u.defense.value = u.indicators.value = u.raider.value.w = 0
+  u.previousShock.value.w = u.shock.value.w = 2
   if (!s) return
   const t = s.time
+  for (const [i, p] of s.scars.entries()) u.scars.value[i].set(p.x, p.z, p.scale, t - p.born)
+  if (!s.phase) {
+    // Only the exposed ribs need an exterior pass in peaceful systems.
+    if (s.scars.length) {
+      prepareEncounter(renderer)
+      u.skirmish.value = encounterScene.render(camera, s, quick, 0, reduced)
+    }
+    return
+  }
   const f = s.failure
   if (f?.fractured) u.rupture.value.set(f.point.x, f.point.y, t - f.fractured, f.opened ? t - f.opened : 0)
   const coast = s.phase === 'retreat' ? Math.exp(1.4 * (s.end - t)) : 1
@@ -118,7 +139,6 @@ export function drawEncounter(renderer, camera, s, quick, reduced, flare, hud, s
         : 1
   const strength = reduced ? 0.61 : 0.63 + 0.27 * Math.cos(t * 3.44)
   alertLamps.value = (s.failure?.pressure ?? 1) * alert * Math.min(1, strength + 0.17 * (1 - s.hull * 0.01))
-  for (const [i, p] of s.scars.entries()) u.scars.value[i].set(p.x, p.z, p.scale, t - p.born)
   const target = s.target
   u.raider.value.set(target.x, target.y, target.z, s.end ? 0 : s.visibility)
   u.indicators.value = hud ? 0.92 : 0
@@ -128,7 +148,6 @@ export function drawEncounter(renderer, camera, s, quick, reduced, flare, hud, s
     charging(s) ? (s.nextVolley - t) / chargeTime : -1,
   )
   u.defense.value = Math.min(1, s.guard * 3)
-  u.previousShock.value.w = u.shock.value.w = 2
   const energy = reduced ? 0.22 : 1
   for (const e of s.events) {
     const age = t - e.born

@@ -32,7 +32,7 @@ export function updatePanels(timeSeconds, battle, reduced = false) {
         shorted.value[f.side < 0 ? 'x' : 'y'] = reduced ? 0.61 : 0.69 + 0.31 * Math.exp(-age * 0.68)
     }
   }
-  if (battle) {
+  if (battle?.phase) {
     const s = battle
     readiness.value.set(
       s.phase === 'victory' ? 0 : reduced ? 0.66 : 0.62 + 0.25 * Math.sin(s.time * 3.44),
@@ -41,7 +41,8 @@ export function updatePanels(timeSeconds, battle, reduced = false) {
       s.lock ? s.visibility : 0,
     )
     contact.value.set(s.target.x / 335, Math.min(1, -s.target.z / 490))
-  } else readiness.value.setScalar(0)
+  } else if (battle) readiness.value.set(0, battle.shield * 0.01, battle.hull * 0.01, 0)
+  else readiness.value.setScalar(0)
 }
 
 export function panel(kind, variant = 0) {
@@ -156,6 +157,8 @@ export function panel(kind, variant = 0) {
           float border=1.-smoothstep(.002,.015,min(edge.x,edge.y));
           float glow=exp(-21.*edge.y);
           diffuseColor.rgb+=readiness.x*vec3(.87,.054,.008)*(.32*glow+border*.91);
+        }
+        if(readiness.x>0. || readiness.z>0.){
           if(displayType>0. && screenUV.x>.075 && screenUV.x<.925 && screenUV.y>.86 && screenUV.y<.927){
             float f=(screenUV.x-.075)/.85;
             bool shield=screenUV.y<.893;

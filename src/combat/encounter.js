@@ -84,14 +84,27 @@ const bombardment = [
   [8.24, 0, 1.23, -26, -19],
 ]
 
-// The hull never regenerates. At most eight direct hits deplete 100 HP,
+// Across a voyage at most eight direct hits deplete 100 HP,
 // with up to two wing shots in flight. Reserve both barrels of every
 // finishing pass and the full exterior barrage, including engine shots.
 export const maxScars = Math.ceil(100 / 13) + 2 + 2 * finishingSalvos.length + bombardment.length
 
+// Carry only the Enterprise between encounters. Keep the clock with the
+// damage so cooling metal and settled fragments don't replay on arrival.
+export function shipCondition(s) {
+  const { time, hull, shield, scars, faults } = s
+  return { time, hull, shield, scars, faults }
+}
+
+export function restoreShields(ship, seconds) {
+  ship.shield = Math.min(100, ship.shield + 5 * seconds)
+}
+
 // A salvo leaves its last known intercept when the green flash appears.
 // Lateral movement after that flash can slip the entire salvo.
-export function encounter(seed = 0, sound = () => {}, assignments = {}) {
+export function encounter(seed = 0, sound = () => {}, assignments = {}, ship = null) {
+  // A new tactical clock starts at zero. Keep each existing wound's age.
+  const carry = (damage) => damage?.map((hit) => ({ ...hit, born: hit.born - ship.time })) ?? []
   const s = {
     time: 0,
     phase: 'contact',
@@ -101,8 +114,8 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
     forward: 0,
     vx: 0,
     speed: 0,
-    shield: 100,
-    hull: 100,
+    shield: ship?.shield ?? 100,
+    hull: ship?.hull ?? 100,
     heat: 0,
     overheat: false,
     nextPulse: 0,
@@ -130,8 +143,8 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
     pulses: [],
     burns: [],
     events: [],
-    scars: [],
-    faults: [],
+    scars: carry(ship?.scars),
+    faults: carry(ship?.faults),
     breaches: 0,
     dodged: 0,
     blocked: 0,
@@ -323,7 +336,7 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
     const age = t - veil
     s.visibility = ease(0.4, 2.35, t) * (1 - ease(0, 0.89, age) + ease(2.48, 3.64, age))
     if (s.visibility < 0.44 && age < 3.6)
-      s.enemyShield = Math.min(100, s.enemyShield + dt * (enrage ? 10 : 8))
+      s.enemyShield = Math.min(100, s.enemyShield + dt * (enrage ? 14 : 11))
     const lock = s.visibility > 0.66
     if (lock && !s.lock) emit('lock')
     s.lock = lock
@@ -460,13 +473,15 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
     warning = false
     s.volley++
     const heavy = s.heavy
-    // The warbird on its second pass starts leading an already moving ship.
-    // A fresh course change after the launch still defeats the lock.
-    const lead = (s.phase === 'frenzy' ? 0.92 : 0.34) + 0.37 * random()
-    const lock = s.x + s.vx * lead
-    const count = heavy ? 1 : s.phase === 'frenzy' || s.volley % 3 === 2 ? 3 : 2
-    const duration = (heavy ? 1.68 : 1.29) + 0.002 * (distance(s) - 215)
-    const power = 1 + 0.28 * (1 - ease(175, 258, distance(s)))
+    // After cloaking, lead the target farther and sometimes cut off a
+    // return toward center. The marked lane stays fixed once the guns fire.
+    const frenzy = s.phase === 'frenzy'
+    const lead = (counter ? 0.24 : 0) + (frenzy ? 0.92 : 0.34) + 0.37 * random()
+    const cut = counter && !heavy && s.dodged && s.volley % 3 !== 1 ? clamp(s.x, -18, 18) : 0
+    const lock = clamp(s.x + s.vx * lead - cut, limits.left, limits.right)
+    const count = heavy ? 1 : frenzy || s.volley % 3 === 2 ? 3 : 2
+    const duration = (heavy ? 1.68 : 1.29) - (counter ? 0.21 : 0) + 0.002 * (distance(s) - 215)
+    const power = (counter ? 1.1 : 1) + 0.28 * (1 - ease(175, 258, distance(s)))
     for (let i = 0; i < count; i++) {
       const side = mirror * ((s.volley + i) % 2 ? 1 : -1)
       const local = heavy ? plasmaTube : wing(side, true)
@@ -483,13 +498,13 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
         power,
       })
     }
-    s.nextVolley = s.time + (s.phase === 'frenzy' ? 3.16 : 3.88) + 1.15 * random()
+    s.nextVolley = s.time + (frenzy ? 3.16 : 3.88) + 1.15 * random() - (counter ? 0.54 : 0)
     s.heavy =
       !heavy && (s.phase === 'frenzy' || (s.volley + 1) % 3 === 0 || (s.volley > 3 && random() < 0.19))
   }
   // An unbraced heavy discharge can trip a relay through the shields.
   // Only a penetrating strike also takes hull health. Keep the damage
-  // attached to the room until this encounter is repaired or abandoned.
+  // attached to the room for the rest of the voyage.
   function overload(shot, point, shielded) {
     const side = Math.sign(point.x) || 1
     const spent = s.faults.some((f) => f.site === 'relay' && f.side === side)
@@ -690,7 +705,7 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}) {
     while (s.events.length && s.time - s.events[0].born > 6) s.events.shift()
     cookOff()
     if (s.failure && !s.failure.settled) return finishAttack(s.failure)
-    if (!playing()) return
+    if (!playing()) return restoreShields(s, dt)
     track()
     for (const key of ['torpedo', 'recharge', 'guard', 'escape', 'disruption']) {
       if (s[key] > 0) {

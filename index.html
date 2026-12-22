@@ -150,6 +150,10 @@
             <button id="abort" type="button" aria-keyshortcuts="X">Cancel <kbd>X</kbd></button>
           </div>
           <p id="briefing" hidden></p>
+          <div id="shipStatus" hidden>
+            <span>Hull <b id="hullStatus"></b></span>
+            <span>Shields <b id="shieldStatus"></b></span>
+          </div>
         </section>
         <section id="combat" aria-label="Kharon tactical control" hidden>
           <div id="telemetry">
@@ -216,7 +220,7 @@
             <p id="resultNote"></p>
             <div>
               <button type="button" data-order="retry" aria-keyshortcuts="J">Rematch <kbd>J</kbd></button>
-              <button type="button" data-order="course" aria-keyshortcuts="C">Repair &amp; navigate <kbd>C</kbd></button>
+              <button type="button" data-order="course" aria-keyshortcuts="C">Navigate <kbd>C</kbd></button>
             </div>
           </div>
         </section>

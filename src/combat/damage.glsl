@@ -46,7 +46,7 @@ vec2 distortSky(vec3 ray){
 }
 
 vec3 battleView(vec3 color,vec3 ray,vec2 deckHit){
-  if(battleTime<0.) return color;
+  if(battleTime<0. && wounds==0) return color;
   vec2 aim=ray.xy/max(.005,-ray.z);
   vec2 uv=aim*combatFov+.5;
   if(max(abs(uv.x-.5),abs(uv.y-.5))<.5){
@@ -63,6 +63,7 @@ vec3 battleView(vec3 color,vec3 ray,vec2 deckHit){
     }
     color=color*(1.-shot.a*edge)+shot.rgb*edge;
   }
+  if(battleTime<0.) return color;
   color=deflector(color,ray,shock,defense);
   if(previousShock.w<.95)color=deflector(color,ray,previousShock,0.);
   if(indicators>0. && raider.w>.66){

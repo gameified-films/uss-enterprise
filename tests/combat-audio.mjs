@@ -76,10 +76,14 @@ try {
       const { encounter } = await import('/src/combat/encounter.js')
       const ctx = new OfflineAudioContext(2, rate * 7, rate)
       const mix = combatMix(ctx, ctx.destination)
+      // Start half a second before the opening, regardless of battle length.
+      const replay = encounter(0.3)
+      replay.advance(90)
+      const start = replay.state.failure.opened - 0.5
       const loss = encounter(0.3, (e) => {
-        if (e.born >= 52) mix.play(e, e.born - 52)
+        if (e.born >= start) mix.play(e, e.born - start)
       })
-      loss.advance(52)
+      loss.advance(start)
       for (let frame = 0; frame < 420; frame++) {
         mix.track(loss.state, frame / 60)
         loss.advance(1 / 60)

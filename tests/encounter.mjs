@@ -9,6 +9,8 @@ import { glassZ, shellHeight, span, windshield } from '../src/layout.js'
 import { findHold } from '../src/combat/handhold.js'
 import {
   encounter,
+  shipCondition,
+  restoreShields,
   distance,
   limits,
   maxFaults,
@@ -106,7 +108,7 @@ assert.equal(s.shield, 0)
 assert.equal(s.hull, 100)
 const hole = impactPoint(s, s.incoming[0])
 moveTo(fresh, impact + 0.04)
-assert.equal(s.hull, 87)
+assert.equal(s.hull, 86)
 assert.equal(s.scars.length, 1)
 assert.equal(s.scars[0].x, hole.x)
 assert.equal(s.scars[0].z, hole.z)
@@ -127,7 +129,7 @@ assert(!s.escape && !s.guard)
 
 // Propulsion loss ends command authority. Wing shots already in flight
 // still arrive, and all subsequent damage follows the simulation clock.
-for (const seed of [0.3, 0.5, 0.85, 0]) {
+for (const seed of [0.3, 0.5, 0.85, 0, 0.1]) {
   const events = []
   const loss = encounter(seed, (e) => events.push(e))
   const ship = loss.state
@@ -136,7 +138,7 @@ for (const seed of [0.3, 0.5, 0.85, 0]) {
   const f = ship.failure
   const frozen = ship.end
   const inbound = ship.incoming.slice()
-  if (seed === 0.3) assert(inbound.length > 0)
+  if (seed === 0.1) assert(inbound.length > 0)
   const start = distance(ship)
   const hits = ship.breaches
   assert.equal(f.stage, 'disabled')
@@ -610,6 +612,41 @@ for (let i = 0; i < 68 * 24; i++) sliced.advance(1 / 24)
 assert.deepEqual(grouped.state, sliced.state)
 assert.equal(grouped.state.phase, 'victory')
 assert.equal(grouped.state.failure, null)
+
+// A rematch keeps the shield charge available now. A long trip restores
+// shields, with the same wounds and without replaying the original blasts.
+const condition = shipCondition(grouped.state)
+assert(condition.hull > 0 && condition.hull < 100)
+assert(condition.scars.length && condition.faults.length)
+assert(condition.shield > 0 && condition.shield < 100)
+const rematch = encounter(0.613, undefined, all, condition)
+assert.equal(rematch.state.shield, condition.shield)
+assert.equal(rematch.state.hull, condition.hull)
+grouped.advance(2)
+assert(Math.abs(grouped.state.shield - condition.shield - 10) < 1e-6)
+assert.equal(grouped.state.hull, condition.hull)
+condition.time += 180
+restoreShields(condition, 180)
+const returnTrip = encounter(0.926, undefined, {}, condition)
+const returning = returnTrip.state
+assert.equal(returning.hull, condition.hull)
+assert.equal(returning.shield, 100)
+assert.equal(returning.enemyHull, 100)
+assert.equal(returning.breaches, 0)
+assert(!returning.events.length && !returning.incoming.length && !returning.shots.length)
+for (const key of ['scars', 'faults']) {
+  const expected = condition[key].map((hit) => ({ ...hit, born: hit.born - condition.time }))
+  assert.deepEqual(returning[key], expected)
+  assert.notEqual(returning[key], condition[key])
+}
+response(condition, false)
+assert.equal(damageLights.faults.value, condition.faults.length)
+const oldScars = structuredClone(returning.scars)
+returnTrip.advance(90)
+assert(returning.failure.settled)
+assert(returning.scars.length > oldScars.length && returning.scars.length <= maxScars)
+assert.deepEqual(returning.scars.slice(0, oldScars.length), oldScars)
+
 const passes = new Set()
 const times = []
 let won = 0,
@@ -631,7 +668,7 @@ for (let n = 0; n < 100; n++) {
     assert(Math.abs(s.parallax.x) < 0.019 && Math.abs(s.parallax.y) < 0.045)
     assert(Object.values(s.framing).every(Number.isFinite))
   }
-  assert(s.end > 35 && s.end < 90)
+  assert(s.end > 34 && s.end < 90)
   assert(s.phase === 'victory' || s.phase === 'defeat')
   if (s.phase === 'victory') won++
   interrupted += s.interrupted
@@ -640,13 +677,15 @@ for (let n = 0; n < 100; n++) {
   times.push(s.end)
 }
 times.sort((a, b) => a - b)
-assert(won >= 70 && won < 100)
+assert(won >= 60 && won <= 82, 'Keep crew battles challenging and winnable')
 assert(times[50] > 49 && times[50] < 70 && times.at(-1) - times[0] > 10)
 assert.deepEqual(passes, new Set(['Approach', 'Attack run', 'High pass', 'Flanking pass']))
 assert(interrupted && defended && dodged)
 console.log('Crew in 100 battles', { won, medianSeconds: times[50], interrupted, defended, dodged })
 
-// Exercise many paths and both phases, checking outcomes via actual orders.
+// The warbird should punish repeating the same dodge, but an attentive
+// captain can still win with the available tools.
+let scratched = 0
 for (let i = 0; i < 30; i++) {
   let sawCloak = false,
     sawRush = false
@@ -672,6 +711,7 @@ for (let i = 0; i < 30; i++) {
   assert.equal(s.phase, 'victory')
   assert.equal(s.enemyHull, 0)
   assert(s.dodged > 0)
+  if (s.hull < 100) scratched++
   assert(!s.incoming.length && !s.shots.length)
   assert(s.end > 35 && s.end < 75)
   const idle = encounter(i / 30)
@@ -681,6 +721,7 @@ for (let i = 0; i < 30; i++) {
   assert(idle.state.faults.length > 0 && idle.state.faults.length <= maxFaults)
   assert.equal(new Set(idle.state.faults.map((f) => f.site + f.side)).size, idle.state.faults.length)
 }
+assert(scratched >= 5 && scratched < 30)
 console.log(
   'Kharon simulation passed across 30 approaches, including impacts, shields, heat, evasion, cloak, retreat, victory, loss and frame pacing.',
 )

@@ -55,6 +55,7 @@ try {
           s = warp.battle.state
         return {
           ...s,
+          ship: s ? undefined : warp.ship,
           system: warp.frame.system,
           piloting: warp.active,
           travel: warp.running,
@@ -75,6 +76,7 @@ try {
           proj = camera.projectionMatrix.clone()
         const gl = renderer.getContext()
         const s = warp.encounter
+        const ship = warp.ship
         const passes = []
         const renderScene = renderer.render
         const background = tour.scene.background
@@ -127,8 +129,8 @@ try {
           throw Error('Render state leaked')
         for (const name of ['Bridge discharge', 'Bridge wreckage']) {
           const mesh = tour.scene.getObjectByName(name)
-          if (!s?.faults.length || (s.failure?.outside && name === 'Bridge discharge')) {
-            if (mesh?.visible) throw Error('Bridge damage persisted after repair')
+          if (!ship?.faults.length || (s?.failure?.outside && name === 'Bridge discharge')) {
+            if (mesh?.visible) throw Error('Bridge damage persisted after reset')
           } else {
             if (!mesh?.visible || !mesh.layers.isEnabled(1) || mesh.layers.isEnabled(2))
               throw Error('Incorrect damage layer for ' + name)
@@ -231,18 +233,22 @@ try {
           )
             throw Error('Rupture moved off impact point')
         } else if (tear.z || tear.w) throw Error('Glass not restored')
-        if (s) {
-          if (u.wounds.value !== s.scars.length) throw Error('Missing scar')
-          for (let i = 0; i < s.scars.length; i++) {
-            const p = s.scars[i],
+        if (u.wounds.value !== (ship?.scars.length ?? 0)) throw Error('Missing scar')
+        if (ship) {
+          for (let i = 0; i < ship.scars.length; i++) {
+            const p = ship.scars[i],
               r = u.scars.value[i]
-            if (r.x !== p.x || r.y !== p.z) throw Error('Breach is not fixed to the hull')
+            if (r.x !== p.x || r.y !== p.z || Math.abs(r.w - (ship.time - p.born)) > 1e-6)
+              throw Error('Breach moved or reheated')
           }
+        }
+        if (s) {
           if (s.time !== u.battleTime.value || !u.skirmish.value || !u.combatDepth.value?.isDepthTexture)
             throw Error('Missing exterior pass')
           if (!u.spill.value.toArray().every(Number.isFinite)) throw Error('Invalid light level')
           if (s.guard && u.spill.value.z < 0.02) throw Error('Shield light missing')
-        } else if (u.battleTime.value >= 0 || u.wounds.value) throw Error('Combat state persisted')
+        } else if (u.battleTime.value >= 0 || u.raider.value.w || u.defense.value || u.indicators.value)
+          throw Error('Combat state persisted')
         return { gl: gl.getError(), content: pixels.some((byte, i) => i % 4 !== 3 && byte > 0) }
       }, fast)
       assert.deepEqual(errors, [])
@@ -570,7 +576,8 @@ try {
       const s = await state()
       if (s.end) break
       if (s.lock && !s.torpedo && !s.enemyShield) await key('t')
-      const bolt = s.incoming[0]
+      // Absorb the first hull hit so there's physical damage to track on the return trip.
+      const bolt = s.scars.length && s.incoming[0]
       if (bolt?.heavy && !s.recharge) await key('q')
       const direction = bolt && !s.guard ? (bolt.lock < 0 ? 'd' : 'a') : ''
       if (direction !== steering) {
@@ -589,16 +596,51 @@ try {
     await step(2.7)
     assert(await ui('#outcome'))
     await draw('victory')
+    const won = await state()
+    console.log('Victory', { hull: won.hull, shield: won.shield, scars: won.scars.length })
+    assert(won.hull > 0 && won.hull < 100 && won.scars.length && won.faults.length)
+    assert(won.shield < 100)
+    const damage = ({ hull, scars, faults }) => ({
+      hull,
+      scars: scars.map(({ x, y, z, scale }) => ({ x, y, z, scale })),
+      faults: faults.map(({ side, site, seed }) => ({ side, site, seed })),
+    })
     await click(order('course'))
     assert(!(await state()).playing)
     assert(await ui('#course'))
-    await draw('repair')
+    assert(await ui('#shipStatus'))
+    assert.equal(await page.textContent('#hullStatus'), won.hull + '%')
+    assert.deepEqual(damage((await state()).ship), damage(won))
+    await draw('navigate')
+    await layouts('damaged course')
+    await click('#pauseGame')
+    const stopped = await state()
+    await step(20)
+    assert.deepEqual(await state(), stopped)
+    await click('#resumeGame')
+    await step(2)
+    assert(Math.abs((await state()).ship.shield - won.shield - 10) < 1e-6)
+    await click('[data-system="3"]')
+    await click('#engage')
+    await step(4)
+    await click('#abort')
+    await step(40)
+    assert.equal((await state()).system, destination)
+    assert.deepEqual(damage((await state()).ship), damage(won))
     await click('[data-system="0"]')
     await click('#engage')
+    await step(15)
+    await draw('warp-damage', true)
     await step(40)
     assert.equal((await state()).system, 0)
+    assert.equal((await state()).ship.shield, 100)
+    assert.deepEqual(damage((await state()).ship), damage(won))
+    await draw('sol-damage')
     await plot()
     await step(40)
+    assert.deepEqual(damage(await state()), damage(won))
+    assert.equal((await state()).shield, 100)
+    assert.equal((await state()).breaches, 0)
     await step(10.8)
     for (let i = 0; i < 35; i++) {
       if (await page.locator(order('torpedo')).evaluate((b) => b.classList.contains('counter'))) break
@@ -612,8 +654,9 @@ try {
     await step(0.08)
     assert.equal((await state()).interrupted, 1)
     await draw('counter', true)
-    await step(17.6)
-    assert((await state()).scars.length)
+    // Escape with shields down. The next volley lands during the countdown.
+    await step(9.5)
+    assert.equal((await state()).shield, 0)
     await click(order('escape'))
     await step(0.21)
     await click(order('escape'))
@@ -630,18 +673,42 @@ try {
     await seat()
     assert(!(await ui('#abort')))
     await key('x')
+    const escaped = (await state()).ship
+    console.log('Retreat', { hull: escaped.hull, shield: escaped.shield, scars: escaped.scars.length })
+    assert(escaped.hull < won.hull && escaped.hull > 0)
+    assert(escaped.scars.length > won.scars.length)
     await step(3)
     assert((await state()).travel)
     await draw('withdraw', true)
     await step(40)
     assert(!(await page.evaluate(() => !!tour.warp.encounter)))
+    assert.deepEqual(damage((await state()).ship), damage(escaped))
+    assert.equal((await state()).ship.shield, 100)
+    assert.equal(await page.textContent('#hullStatus'), escaped.hull + '%')
+    assert.equal(await page.textContent('#shieldStatus'), '100%')
+    await draw('returned')
+    await click('[data-system="3"]')
+    await click('#engage')
+    await step(40)
+    assert.equal((await state()).system, 3)
+    assert.deepEqual(damage((await state()).ship), damage(escaped))
+    await draw('vesper')
     await click('#seat')
-    assert.equal((await state()).system, 0)
+    assert.equal((await state()).system, 3)
     assert(!(await state()).playing)
     assert(!(await page.isDisabled('#replay')))
+    for (const [view, name] of [['8', 'vesper-bow'], ['6', 'vesper-engineering']]) {
+      await key(view)
+      await step(2)
+      assert(!(await state()).piloting)
+      assert.deepEqual(damage((await state()).ship), damage(escaped))
+      await draw(name)
+    }
     await seat()
     await plot()
     await step(40)
+    assert.deepEqual(damage(await state()), damage(escaped))
+    await draw('return-to-battle', true)
     await step(0.54)
     const pose = () => page.evaluate(() => [tour.camera.fov, ...tour.camera.position.toArray()])
     const midway = await pose()
@@ -728,9 +795,20 @@ try {
     await seat()
     await click('#watchBattle')
     await step(108)
+    if ((await state()).failure) {
+      assert(await ui('#killed'))
+      await click('#restartBattle')
+      assert.deepEqual((await state()).crew.assigned, all)
+      assert.equal((await state()).hull, 100)
+      assert(!(await state()).scars.length && !(await state()).faults.length)
+      await step(108)
+    }
     assert(await ui('#outcome'))
     assert(!(await ui('#watchBattle')))
+    const survivor = await state()
     await click(order('retry'))
+    assert.deepEqual(damage(await state()), damage(survivor))
+    assert.equal((await state()).shield, survivor.shield)
     assert.deepEqual((await state()).crew.assigned, all)
     await assign()
     await click('#seat')
@@ -748,11 +826,12 @@ try {
     assert(!(await state()).playing)
     assert(!(await state()).piloting)
     assert.equal((await state()).system, 0)
+    assert.equal((await state()).ship, null)
     assert.deepEqual(errors, [])
     await page.close()
     console.log(
       touch ? 'Touch' : 'Desktop',
-      'breach, walk, loss, retry, victory, repair, travel, withdrawal, delegation, watch and reset passed',
+      'breach, walk, loss, retry, victory, persistent damage, travel, withdrawal, delegation, watch and reset passed',
     )
   }
 } finally {

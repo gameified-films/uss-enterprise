@@ -144,7 +144,7 @@ const fragmentShader = /* glsl */ `
     // At a glancing angle, fixed-point iteration converges slowly.
     // Refine the intersection so the outer lip of a breach
     // meets the matching 3D fragment even when seen from off the centerline.
-    if (battleTime>=0. && ray.y<-.09 && dist<115.) {
+    if ((battleTime>=0. || wounds>0) && ray.y<-.09 && dist<115.) {
       for(int i=0;i<3;i++){
         float height=cameraPosition.y+dist*ray.y+1.12+.105*length(hit)+.00085*hit.x*hit.x;
         float slope=ray.y+.105*dot(hit,ray.xz)/max(.1,length(hit))+.0017*hit.x*ray.x;

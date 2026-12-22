@@ -43,7 +43,7 @@ void breakPlating(vec2 hit, inout vec3 paint, inout float coverage){
   float outline=.29*(metal-.5)+.36*(charred.g-.5)+.11*charred.b;
   float cut=closest-outline;
   float heat=.21+.79*exp(-age*.57);
-  float flicker=.76+.24*sin(8.*battleTime+.6*hit.x+charred.r*3.);
+  float flicker=.76+.24*sin(8.*age+.6*hit.x+charred.r*3.);
   float edge=exp(-abs(cut-.76)*10.);
   vec3 hot=vec3(1.2,.21,.021)*edge*heat*(.7+1.27*charred.x);
   hot+=vec3(.85,.59,.16)*edge*edge*heat*metal*flicker;
