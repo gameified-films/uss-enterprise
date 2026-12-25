@@ -795,7 +795,8 @@ try {
     await seat()
     await click('#watchBattle')
     await step(108)
-    if ((await state()).failure) {
+    // This route can cost the crew both the damaged ship and its first fresh replacement.
+    for (let retry = 0; retry < 2 && (await state()).failure; retry++) {
       assert(await ui('#killed'))
       await click('#restartBattle')
       assert.deepEqual((await state()).crew.assigned, all)

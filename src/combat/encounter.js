@@ -476,12 +476,15 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}, ship = n
     // After cloaking, lead the target farther and sometimes cut off a
     // return toward center. The marked lane stays fixed once the guns fire.
     const frenzy = s.phase === 'frenzy'
+    // Once it has cloaked, the warbird can press a phaser cooldown.
+    // At low hull it commits to every pass. Sample this only at launch.
+    const press = counter > 0 && (frenzy || s.overheat)
     const lead = (counter ? 0.24 : 0) + (frenzy ? 0.92 : 0.34) + 0.37 * random()
     const cut = counter && !heavy && s.dodged && s.volley % 3 !== 1 ? clamp(s.x, -18, 18) : 0
     const lock = clamp(s.x + s.vx * lead - cut, limits.left, limits.right)
     const count = heavy ? 1 : frenzy || s.volley % 3 === 2 ? 3 : 2
     const duration = (heavy ? 1.68 : 1.29) - (counter ? 0.21 : 0) + 0.002 * (distance(s) - 215)
-    const power = (counter ? 1.1 : 1) + 0.28 * (1 - ease(175, 258, distance(s)))
+    const power = (counter ? 1.1 : 1) + (press ? 0.07 : 0) + 0.28 * (1 - ease(175, 258, distance(s)))
     for (let i = 0; i < count; i++) {
       const side = mirror * ((s.volley + i) % 2 ? 1 : -1)
       const local = heavy ? plasmaTube : wing(side, true)
@@ -498,7 +501,8 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}, ship = n
         power,
       })
     }
-    s.nextVolley = s.time + (frenzy ? 3.16 : 3.88) + 1.15 * random() - (counter ? 0.54 : 0)
+    const interval = (frenzy ? 3.16 : 3.88) + 1.15 * random() - (counter ? 0.54 : 0)
+    s.nextVolley = s.time + interval - (press ? 0.2 : 0)
     s.heavy =
       !heavy && (s.phase === 'frenzy' || (s.volley + 1) % 3 === 0 || (s.volley > 3 && random() < 0.19))
   }

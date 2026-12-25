@@ -424,6 +424,30 @@ for (const side of [-1, 1]) {
   }
 }
 
+// Identical runs, except that one captain overheats just before launch.
+// Keep the first pass unchanged and the new attack avoidable after cloak.
+for (const [time, afterCloak] of [[5.3, false], [25.7, true]]) {
+  const cool = encounter(0.3)
+  const hot = encounter(0.3)
+  cool.advance(time)
+  hot.advance(time - 3.2)
+  hot.advance(3.2, { fire: true })
+  assert(hot.state.overheat && !cool.state.overheat)
+  const volley = hot.state.incoming
+  assert.equal(volley.length, cool.state.incoming.length)
+  assert(volley.length > 0)
+  for (const [i, shot] of volley.entries()) {
+    const other = cool.state.incoming[i]
+    assert.equal(shot.lock, other.lock)
+    assert.equal(shot.duration, other.duration)
+    assert(Math.abs(shot.power - other.power - (afterCloak ? 0.07 : 0)) < 1e-6)
+  }
+  assert(Math.abs(cool.state.nextVolley - hot.state.nextVolley - (afterCloak ? 0.2 : 0)) < 1e-6)
+  const count = volley.length
+  hot.advance(2, { x: 1 })
+  assert.equal(hot.state.dodged, count)
+}
+
 // Counterplay depends on time of impact. A late launch must not erase
 // a salvo already on its way to the Enterprise.
 for (const early of [false, true]) {
@@ -677,7 +701,7 @@ for (let n = 0; n < 100; n++) {
   times.push(s.end)
 }
 times.sort((a, b) => a - b)
-assert(won >= 60 && won <= 82, 'Keep crew battles challenging and winnable')
+assert(won >= 60 && won <= 72, 'Keep crew battles challenging and winnable')
 assert(times[50] > 49 && times[50] < 70 && times.at(-1) - times[0] > 10)
 assert.deepEqual(passes, new Set(['Approach', 'Attack run', 'High pass', 'Flanking pass']))
 assert(interrupted && defended && dodged)

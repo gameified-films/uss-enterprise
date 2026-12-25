@@ -326,8 +326,8 @@ export function commandDeck(ui, manual, navigate) {
     } else if (!s.lock) msg = 'Cloaked · Lock lost'
     else if (!s.enemyShield && !s.torpedo) msg = 'Target exposed · Use torpedoes'
     else if (s.overheat) msg = 'Phasers cooling'
-    else if (!s.enemyShield) msg = 'Target exposed · Hold phasers'
-    else msg = 'Hold phasers to drain enemy shields'
+    else if (!s.enemyShield) msg = 'Target exposed · Fire in bursts'
+    else msg = 'Fire in bursts to avoid overheating'
     if (auto && !s.end && !s.escape) {
       // Keep the central line quiet until the tactical situation changes.
       const officer = delegated.find((k) => s.crew.until[k] > s.time)
