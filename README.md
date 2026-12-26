@@ -6,6 +6,17 @@ Step out of the turbolift, explore the stations and take the captain’s chair i
 
 ![The Enterprise above Earth on the launch screen, with Play opening and Enter bridge controls](docs/launch.jpg)
 
+## Spacewalk on dev-beta
+
+[Play the public beta](https://uss-enterprise-dev-beta.mensajay.chatgpt.site/) · [Browse the beta source](https://github.com/gameified-films/uss-enterprise/tree/dev-beta)
+
+1. Choose **Enter bridge** and press **T** for the port airlock. If you’re already on the bridge, press **9** first to return to the turbolift. On touch screens choose **Views → Turbolift · Spacewalk** and tap **Spacewalk**. Wait for stable orbit if the ship is moving or in combat.
+2. Use **E** or tap each prompt to put on the suit, clip the tether, cycle the airlock and open the hatch. The platform rises through the upper port side of the saucer, facing the nacelles.
+3. Walk with **WASD** or the left thumb stick. Hold **Shift** to move faster. Look down to see your boots and lifeline. **B** guides you around to the bridge glass. You can look around on the way. Move to take over.
+4. Press **X** for a guided walk back, then **E** at the hatch to descend. Wait for cabin pressure before stowing the suit and returning to the bridge. You can also choose **Menu → Return to bridge** for a guided return through the airlock.
+
+Magnetic boots keep you on the hull. The airlock is an original addition for the game. The bridge height, saucer profile, current orbit and damage stay the same through the trip.
+
 ## Kharon battle on dev-beta
 
 The [dev-beta branch](https://github.com/gameified-films/uss-enterprise/tree/dev-beta) adds an eighth system. The main release still has seven. To try the battle locally, start with `git clone --branch dev-beta https://github.com/gameified-films/uss-enterprise.git` and `cd uss-enterprise`, then follow the setup below.
@@ -95,7 +106,7 @@ Example request
 
 ## Contributing
 
-Fork the repository, create a branch and test your changes. Open a pull request against `main` for the original walkthrough or `dev-beta` for changes that depend on the battle. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Fork the repository, create a branch and test your changes. Open a pull request against `main` for the original walkthrough or `dev-beta` for changes that depend on the battle or spacewalk. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
 

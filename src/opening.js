@@ -78,6 +78,8 @@ export function setupOpening(inspection) {
     ui?.interaction()
     clearTimeout(hintTimer)
     pauseSound()
+    get('pauseLocation').textContent = nav?.away ? 'SPACEWALK' : 'DECK 01'
+    get('safeReturn').hidden = !nav?.away
     menu.showModal()
   }
   function resumeGame() {
@@ -91,6 +93,11 @@ export function setupOpening(inspection) {
   }
   get('pauseGame').onclick = pauseGame
   get('resumeGame').onclick = resumeGame
+  get('safeReturn').onclick = () => {
+    if (!menu.open || !nav?.away) return
+    resumeGame()
+    nav.returnToBridge()
+  }
   menu.oncancel = (event) => {
     event.preventDefault()
     resumeGame()
@@ -135,7 +142,7 @@ export function setupOpening(inspection) {
     })
   }
   function show() {
-    if (warp?.running || warp?.battle.active) return
+    if (warp?.running || warp?.battle.active || nav?.away) return
     stopArrival()
     clearTimeout(fadeTimer)
     if (!active) {
@@ -186,7 +193,7 @@ export function setupOpening(inspection) {
     else wake()
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && (warp?.running || warp?.battle.active)) pauseGame()
+    if (document.hidden && (warp?.running || warp?.battle.active || nav?.away)) pauseGame()
     if (document.hidden && active && !film.paused) film.pause()
   })
   window.addEventListener(

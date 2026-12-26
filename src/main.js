@@ -22,6 +22,7 @@ import { controls } from './ui.js'
 import { movementDetail } from './motion.js'
 import { bridgeVisibility } from './visibility.js'
 import { createLens } from './lens.js'
+import { spacewalk } from './eva/walk.js'
 const canvas = document.getElementById('view')
 const loading = document.getElementById('loading')
 const inspection = import.meta.env.DEV && new URLSearchParams(location.search).has('test')
@@ -87,7 +88,19 @@ function start() {
   const simplify = movementDetail(room.room, software)
   const ui = controls(room.effects)
   const warp = createWarp(ui, reduced, inspection)
-  const nav = navigation(camera, canvas, room, ui, warp)
+  const eva = spacewalk(ui, warp, reduced, {
+    renderer,
+    camera,
+    scene,
+    room,
+    glass,
+    cull,
+    simplify,
+    damage,
+    lens,
+    cached,
+  })
+  const nav = navigation(camera, canvas, room, ui, warp, eva)
   warp.bind(nav)
   ui.bind(nav)
   opening.bind(nav, ui, warp)
@@ -153,6 +166,9 @@ function start() {
   }
   let lastAperture = -1
   function render(t, quick = false, stationary = false) {
+    // Once the transit doors have faded out there is no need to draw
+    // another bridge frame while the airlock is being assembled.
+    if (eva.state?.phase === 'ride' && eva.state.blind === 1 && !eva.state.cabinReady) return
     // Apply inertia in deck coordinates before culling. Every rendered object
     // sees the same physical camera. Never feed this offset into navigation.
     const { bank = 0, lateral = 0, load = 0, stretch = 0, rumble = 0 } = warp.frame
@@ -160,6 +176,13 @@ function start() {
     const battle = warp.encounter
     const ship = battle ?? warp.ship
     response(ship, reduced)
+    if (eva.active && !eva.inLift) {
+      if (reduced) sky.setScalar(0)
+      else drift(t, sky, observer, seed, warp.roll)
+      updateSpace(t, room.effects.group.visible, warp.frame, sky, warp.view)
+      eva.render(t, quick)
+      return
+    }
     if (battle?.failure) {
       // Build the hull incrementally during the finishing salvos. Only the
       // final flight needs the exterior. Leave normal battles lightweight.
@@ -402,7 +425,7 @@ function start() {
     cached?.invalidate()
     nav.projection()
   })
-  if (inspection) window.tour = { scene, camera, renderer, room, nav, render, lens, warp }
+  if (inspection) window.tour = { scene, camera, renderer, room, nav, render, lens, warp, eva }
 }
 function failed(reason) {
   document.getElementById('boot').classList.add('error')

@@ -24,6 +24,14 @@ npm run dev
 3. Open [localhost:3000](http://localhost:3000) in a WebGL 2 browser. Choose **Enter bridge**. The sound package comes with the clone. The first dev server or build downloads the opening from the game site. Press **E** to open the lift and **1** for an overview. Use **8** to check the window. Press **2**, **E**, **]**, then **J** to approach the captain’s chair, sit, choose the next destination and engage warp. **E** also lets you stand while the ship is moving. Only the seated captain can give orders, including **X** to cancel before deceleration.
 4. Make a small visible change first. Run `npm run build` and the relevant checks below. For a contribution, push only the feature branch to the fork and [compare against main](https://github.com/gameified-films/uss-enterprise/compare). Choose the fork’s branch as the head. Include the change, tests and a screenshot or short clip.
 
+## Work on the spacewalk
+
+Use the [public beta](https://uss-enterprise-dev-beta.mensajay.chatgpt.site/) and [dev-beta source](https://github.com/gameified-films/uss-enterprise/tree/dev-beta) for spacewalk and battle work. For a fork, replace the two branch commands above with `git fetch upstream dev-beta` and `git switch -c scene/first-pass upstream/dev-beta`. Target `dev-beta` when submitting these changes for review.
+
+From the captain’s chair in stable orbit press **9**, then **T**. From the initial lift start with **T**. Use **E** at each prompt. On the hull, try **B** for the bridge glass, **WASD** to take over and **X** for the hatch. **E** boards the platform, stows the suit after repressurization and returns to the bridge. Test the pause menu’s **Return to bridge** during venting and on the hull.
+
+The upper port hatch replaces fitting 22 during a walk. Keep the original loft, glass and command deck height. `src/eva/stage.js` fits the chamber to the top mesh before the remaining exterior loads. `surface.js`, `footing.js` and `clearance.js` handle contact with the ship, raised details and damaged edges. `sequence.js` controls pressure, doors, hands and cues on one clock. Only open the hatch in vacuum with the inner seal shut and the tether attached. Keep orbit, hull health and each scar on the existing voyage state. The windshield shows the current bridge.
+
 ## Work on the Kharon beta
 
 Keep the simulation on its fixed 60 Hz clock. Share the impact point across damage, audio, lighting and the camera. Keep playable combat on the bridge. The forced ejection after a breach is the only exterior flight. Use the same ship coordinates for the tactical view and the captain’s view. The listener turns with the player.
@@ -60,6 +68,8 @@ The warbird leads the ship farther and fires more frequently after cloaking. Aft
 | Course, warp effects and ship motion | `src/course.js`, `src/warp.js`, `src/inertia.js`, `src/drive.glsl`, `src/strain.js` |
 | Windshield charts and approach angles | `src/viewer.js`, `src/hologram.js`, `src/approach.js` |
 | Kharon encounter and seated controls | `src/combat/encounter.js`, `src/combat/command.js`, `src/combat/command.css` |
+| Spacewalk controls, airlock and magnetic boots | `src/eva/walk.js`, `src/eva/controls.js`, `src/eva/chamber.js`, `src/eva/traverse.js` |
+| Spacewalk exterior, suit and sound | `src/eva/stage.js`, `src/eva/hull.js`, `src/eva/suit.js`, `src/eva/lifeline.js`, `src/eva/audio.js` |
 | Exterior bridge, broken pane and hull finish | `src/combat/command-deck.js`, `src/combat/fracture.js`, `src/combat/bridge-skin.js` |
 | Ejection, orbital view and freeze | `src/combat/ejection.js`, `src/combat/handhold.js`, `src/combat/glove.js`, `src/combat/orbit.js`, `src/combat/nacelle.js`, `src/main.js` |
 | Bridge damage, lighting and recoil | `src/combat/bridge-damage.js`, `src/combat/response.js`, `src/combat/injury.js`, `src/optics.js`, `src/flight-pass.js` |
@@ -88,6 +98,7 @@ The encounter uses fixed 60 Hz steps. Keep the action clock independent of frame
 - **Browser suite** — With the opening downloaded, use `npm run offline` to build the standalone walkthrough, then `npm test` to check navigation, seating, menus, audio and playback. The tests use Chromium. Set `CHROMIUM_PATH` if the executable is outside `/usr/bin/chromium`.
 - **Flight and sound** — Run `node tests/inertia.mjs` for motion limits and `node tests/warp.mjs` for all 56 routes, course timing, free movement, reduced motion and cancellation. Run `node tests/drive-audio.mjs` for cue hashes, loop continuity, synchronization and audio levels.
 - **Kharon** — Run `node tests/encounter.mjs` for simulation and balance, `node tests/combat.mjs` for desktop and touch, and `node tests/combat-audio.mjs` for stereo levels. Set `OUT` to a local folder for combat screenshots.
+- **Spacewalk** — Run `node tests/eva-sequence.mjs` for geometry, footing, interlocks and recovery, `node tests/eva-audio.mjs` for suit sound, and `node tests/eva.mjs` for desktop, touch, damage, pause and repeated trips.
 - **Rendering** — `node tests/frame-cost.mjs` samples six views in software WebGL. Compare runs on the same machine.
 
 ## Game recordings

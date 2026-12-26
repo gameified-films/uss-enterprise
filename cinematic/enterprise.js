@@ -7,6 +7,16 @@ import { shellMap, skinMap } from './paint.js'
 // Combat uses the same lofts, livery and fittings with fewer subdivisions
 // and omits subpixel fasteners. Leave the recording model at print density.
 export function flagship(live = null) {
+  const parts = assembleShip(live)
+  let result
+  do result = parts.next()
+  while (!result.done)
+  return result.value
+}
+
+// The lift can assemble sections over several frames without changing
+// the synchronous API used by the cinematic and the Kharon encounter.
+export function* assembleShip(live = null) {
   const g = new T.Group(),
     lamps = [],
     nacelles = []
@@ -18,6 +28,7 @@ export function flagship(live = null) {
   const tiles = live ? null : skinMap()
   const white = finish(0xe2e3ea, 0.34),
     hull = finish(0xf8fcff, 0.41, tiles)
+  if (live?.eva) hull.userData.walkable = true
   const alloy = finish(0x989fae, 0.65),
     rim = finish(0x525b70, 0.74),
     carbon = finish(0x151b2b, 0.48)
@@ -29,11 +40,11 @@ export function flagship(live = null) {
     red = finish(0xff1c12, 0, null, 2.6)
   const cyan = finish(0x67ffe1, 0, null, 2.4),
     gold = finish(0xd19953, 0.55)
-  const top = finish(0xffffff, 0.38, live?.top ?? shellMap(true), 0, 1),
+  const top = finish(0xffffff, 0.38, live?.deferMaps ? null : (live?.top ?? shellMap(true)), 0, 1),
     bottom = finish(0xefedf3, 0.44, live ? null : shellMap(false), 0, 1)
   top.userData.drydock = true
-  const body = finish(0xffffff, 0.38, live?.body ?? skinMap('drive'), 0, 1)
-  const drive = finish(0xffffff, 0.46, live?.drive ?? skinMap('engine'), 0, 1)
+  const body = finish(0xffffff, 0.38, live?.deferMaps ? null : (live?.body ?? skinMap('drive')), 0, 1)
+  const drive = finish(0xffffff, 0.46, live?.deferMaps ? null : (live?.drive ?? skinMap('engine')), 0, 1)
   const plasma = finish(0x42baff, 0.1, null, 1, 2),
     dish = finish(0x49a5ff, 0.1, null, 1, 3)
   const glass = finish(0x4697da, 0.8, null, 0.22)
@@ -120,7 +131,7 @@ export function flagship(live = null) {
     if (w > 0.26) box(f, alloy, 0.018, h, 0.012, 0, 0, 0.03)
   }
   // Saucer. The upper and lower skins carry independent polar plating.
-  loft(
+  const upper = loft(
     g,
     top,
     [
@@ -144,6 +155,15 @@ export function flagship(live = null) {
     256,
     true,
   )
+  // The chamber can be fitted to the real pressure surface before
+  // assembling any of the details beyond the sealed hatch.
+  if (live?.deferMaps) {
+    const maps = yield upper
+    top.map = maps.top
+    drive.map = maps.drive
+    body.map = maps.body
+    yield
+  }
   loft(
     g,
     bottom,
@@ -235,7 +255,10 @@ export function flagship(live = null) {
   }
   // Paired inspection windows, hatch locks, seam strips and warm
   // floodlight banks. The rows are on the actual sloped surfaces.
+  yield
+  const details = live?.fittings?.({ seal, rim, carbon, alloy, chrome, gold, light })
   for (let i = 0; i < 24; i++) {
+    if (details && i % 6 === 0) yield
     const a = (i * tau) / 24
     const frame = group(g, 0, 0, 0, a)
     for (const [z, y, slope, w, num] of [
@@ -250,6 +273,12 @@ export function flagship(live = null) {
       const s = Math.sign(y)
       const row = group(frame, 0, y, z)
       row.rotation.x = slope
+      if (details && y > 0) {
+        details.bank(row, w, num, (j) =>
+          (j * 3 + i * 7 + num) % 5 === 0 ? rim : (j * i) % 3 ? light : amber,
+        )
+        continue
+      }
       box(row, alloy, w * num * 1.39 + 0.21, 0.072, 0.307, 0, 0, 0)
       box(row, carbon, w * num * 1.39 + 0.076, 0.035, 0.205, 0, s * 0.039, 0)
       for (let j = 0; j < num; j++) {
@@ -268,9 +297,15 @@ export function flagship(live = null) {
     }
     if (i % 2 === 0) {
       for (const y of [-1.44, 1.5]) {
+        // The upper port fitting is the moving two-leaf cover during EVA.
+        if (live?.eva && i === 22 && y > 0) continue
         const s = Math.sign(y)
         const fitting = group(frame, 0, y, 21.83)
         fitting.rotation.x = s * 0.09
+        if (details && y > 0) {
+          details.cover(fitting)
+          continue
+        }
         box(fitting, rim, 0.89, 0.119, 0.72, 0, 0, 0)
         box(fitting, alloy, 0.714, 0.062, 0.627, 0, s * 0.078, 0)
         box(fitting, carbon, 0.429, 0.072, 0.42, 0, s * 0.114, 0)
@@ -287,13 +322,17 @@ export function flagship(live = null) {
   for (const sign of [-1, 1]) {
     for (let j = 0; j < 3; j++) {
       const shoe = group(g, 0, 0, 0, Math.PI + sign * (0.138 + j * 0.322))
-      box(shoe, alloy, 0.443, 0.127, 0.599, 0, 3.477, 8.79)
-      box(shoe, seal, 0.349, 0.116, 0.342, 0, 3.513, 8.922)
-      box(shoe, light, 0.253, 0.044, 0.119, 0, 3.584, 9.049)
+      if (details) details.lamp(shoe)
+      else {
+        box(shoe, alloy, 0.443, 0.127, 0.599, 0, 3.477, 8.79)
+        box(shoe, seal, 0.349, 0.116, 0.342, 0, 3.513, 8.922)
+        box(shoe, light, 0.253, 0.044, 0.119, 0, 3.584, 9.049)
+      }
       lamp(shoe, light, 0, 3.578, 9.128, 0.044, 0.417)
     }
   }
   // Upper command superstructure and lower planetary sensor dome.
+  if (details) yield* details.finish(g)
   loft(
     g,
     hull,
@@ -390,9 +429,9 @@ export function flagship(live = null) {
       const crown = group(g, 0, 0, 0, (i * tau) / 36)
       box(crown, rim, 0.182, 0.042, 0.498, 0, 5.072, 1.911)
       box(crown, seal, 0.141, 0.023, 0.443, 0, 5.098, 1.911)
-      if (i === 17 || i === 20) continue
+      if (!live.eva && (i === 17 || i === 20)) continue
       const slats = group(crown, 0, 5.115, 1.713)
-      if (i === 18 || i === 16) slats.rotation.x = i === 18 ? -0.64 : -0.26
+      if (!live.eva && (i === 18 || i === 16)) slats.rotation.x = i === 18 ? -0.64 : -0.26
       for (let j = 0; j < 5; j++)
         box(slats, j === 4 ? alloy : rim, 0.122, 0.018, 0.049, 0, 0, j * 0.095).rotation.x = 0.31
     } else {
@@ -402,6 +441,7 @@ export function flagship(live = null) {
       if (i % 2 === 0) box(slice, chrome, 0.048, 0.12, 0.329, 0, 5.092, 1.911)
     }
   }
+  yield
   // Swept spine, impulse deck and main neck.
   loft(g, hull, [
     [0.48, 2.944, 1.018, 3.641],
@@ -650,6 +690,7 @@ export function flagship(live = null) {
           j ? 0.096 : 0.148,
         )
     }
+    yield
     engine(s)
   }
   function engine(s) {
@@ -709,7 +750,7 @@ export function flagship(live = null) {
     }
     // Inspection bays conform to the tilted inlet ring. Small clips and
     // fasteners repeat at the same interval as the radial collector blades.
-    for (let i = 0; !live && i < 56; i++) {
+    for (let i = 0; (!live || live.eva) && i < 56; i++) {
       const a = (i * tau) / 56
       const f = group(e, 3.73 * Math.sin(a), 4.1 * Math.cos(a) - 0.586, 3.137 - 0.852 * Math.cos(a))
       f.rotation.z = -a
@@ -728,7 +769,7 @@ export function flagship(live = null) {
       box(v, chrome, 0.044, 0.096, 0.251, 0, 0, 0)
       if (i % 4 === 0) box(v, ion, 0.18, 0.064, 0.028, 0, -0.126, -0.085)
     }
-    if (!live)
+    if (!live || live.eva)
       for (const [i, radius] of [
         [2, 0.031],
         [4, 0.039],
@@ -757,7 +798,7 @@ export function flagship(live = null) {
     bulb(lens, plasma, 0, 0, -0.027, 3.254, 3.266, 2.89)
     ring(lens, carbon, 3.325, -0.421, 0.174)
     ring(lens, ion, 3.201, -0.509, 0.057)
-    for (let j = 0; !live && j < 28; j++) {
+    for (let j = 0; (!live || live.eva) && j < 28; j++) {
       const a = (j * tau) / 28
       const track = Array.from({ length: 13 }, (_, i) => {
         const b = 0.098 + i * 0.113
@@ -769,7 +810,7 @@ export function flagship(live = null) {
       })
       pipe(lens, j % 7 === 0 ? alloy : rim, track, j % 7 === 0 ? 0.064 : 0.024, false, 5, 18)
     }
-    for (let j = 1; !live && j < 8; j++) {
+    for (let j = 1; (!live || live.eva) && j < 8; j++) {
       const a = j * 0.164
       ring(lens, rim, 3.27 * Math.sin(a), -2.918 * Math.cos(a) - 0.03, 0.021, false, 56)
     }
@@ -928,6 +969,7 @@ export function flagship(live = null) {
       nacelles.push(batch(e).removeFromParent())
     }
   }
+  yield
   batch(g)
   for (const e of nacelles) g.add(e)
   g.updateMatrixWorld(true)

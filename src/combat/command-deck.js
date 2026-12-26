@@ -39,7 +39,7 @@ function course(parent, mat, rows, face = true, back = true) {
   return mesh(parent, geo, mat)
 }
 
-export function commandDeck() {
+export function commandDeck(intact = false) {
   const deck = new T.Group()
   deck.name = 'Deck one'
   function paint(hex, metal = 0.43, emit = 0) {
@@ -105,6 +105,7 @@ export function commandDeck() {
       [y, 6.91],
     ]
     course(deck, edge, sign > 0 ? lip : lip.reverse(), true, false)
+    if (intact) continue
     // Folded clamps catch direct sun on their broken faces. Leave the
     // middle of the opening clear for the camera and the trailing debris.
     for (let i = -13; i <= 13; i++) {
@@ -127,7 +128,13 @@ export function commandDeck() {
     for (let k = 0; k < 3; k++) box(post, black, 0.275, 0.072, 0.55, 0, k - 1, 0.12)
     for (let i = 0; i < 11; i++) {
       const angle = s * (turn + 0.23 + i * 0.176)
-      const frame = group(deck, Math.sin(angle) * (radius + 0.78), 1.59, -Math.cos(angle) * (radius + 0.78), -angle)
+      const frame = group(
+        deck,
+        Math.sin(angle) * (radius + 0.78),
+        1.59,
+        -Math.cos(angle) * (radius + 0.78),
+        -angle,
+      )
       frame.rotation.order = 'YXZ'
       frame.rotation.x = 0.46
       box(frame, dark, 1.08, 0.45, 0.07)
@@ -146,8 +153,13 @@ export function commandDeck() {
     true,
     false,
   )
-  pane.name = 'Blown windshield'
+  pane.name = intact ? 'Observation glass' : 'Blown windshield'
   pane.userData.dynamic = true
+  if (intact) {
+    batch(deck)
+    deck.scale.y = shellHeight
+    return { deck, pane }
+  }
   // Keep the far wall in shadow. Detailed wreckage at the sill and two
   // ruptured desks catch the last orange light as the ship recedes.
   box(deck, black, 10, 3.35, 0.25, 0, 1.6, 0.19)

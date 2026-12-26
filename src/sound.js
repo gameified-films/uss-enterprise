@@ -10,6 +10,7 @@ import {
 import { warmFoley } from './combat/foley.js'
 import { combatMix } from './combat/audio.js'
 import { threshold } from './layout.js'
+import { suitAudio } from './eva/audio.js'
 // Preload the musical cue. The audio graph starts on a user gesture.
 let ctx,
   master,
@@ -156,6 +157,7 @@ async function mix() {
 export async function setAmbience(enabled) {
   requested = Boolean(enabled)
   if (!requested) {
+    evaMix(null)
     stopAction?.(gamePaused ? 0 : 0.016)
     stopAction = null
     quietBattle()
@@ -281,4 +283,20 @@ export function battleSound(event) {
 export function quietBattle() {
   combat?.fade()
   combat = null
+}
+
+let suit
+export function evaMix(state) {
+  if (!state) {
+    suit?.stop()
+    suit = null
+  } else if (ctx && requested && !gamePaused && !document.hidden) {
+    suit ??= suitAudio(ctx, master, airflow)
+    suit.update(state)
+  }
+}
+export function evaSound(kind, side) {
+  if (!ctx || !requested || gamePaused || document.hidden) return
+  suit ??= suitAudio(ctx, master, airflow)
+  suit.play(kind, side)
 }

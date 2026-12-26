@@ -118,7 +118,7 @@ export function constrain(pos, list) {
   return pos
 }
 
-export function navigation(camera, canvas, room, ui, warp) {
+export function navigation(camera, canvas, room, ui, warp, eva) {
   const pressed = new Set(),
     listeners = new Map()
   const velocity = new T.Vector2()
@@ -155,7 +155,7 @@ export function navigation(camera, canvas, room, ui, warp) {
     }
   }
   function canOpen() {
-    return room.door && !triggered && camera.position.z > threshold
+    return !eva?.active && room.door && !triggered && camera.position.z > threshold
   }
   function openDoor() {
     if (!canOpen()) return
@@ -231,6 +231,7 @@ export function navigation(camera, canvas, room, ui, warp) {
   // can transfer control to the captain, even when using the number keys.
   const approach = { x: 0, y: 2.032, z: 2.129 * span + 0.26, yaw: 0, pitch: -0.37, fov: 66 }
   function choose(i) {
+    if (eva?.active) return
     if (i === 1 && seated === positions[1]) return
     moveTo(i, i === 1 ? approach : positions[i])
   }
@@ -367,11 +368,14 @@ export function navigation(camera, canvas, room, ui, warp) {
     return closest
   }
   function prompt() {
+    if (eva?.active) return
+    eva?.offer(!!room.door && !seated && camera.position.z > threshold + 0.55, canOpen())
     candidate = canOpen() ? doorAction : seated || hovered || nearby()
     ui.seatPrompt(candidate, !!seated)
   }
   function nearest() {
     ui.interaction()
+    if (eva?.active) return eva.action()
     if (canOpen()) return openDoor()
     if (seated) return leave()
     prompt()
@@ -416,6 +420,7 @@ export function navigation(camera, canvas, room, ui, warp) {
     return { seat, box }
   })
   function hoveredSeat(x, y) {
+    if (eva?.active) return
     if (room.door && camera.position.z > threshold - 0.12) return
     sightline(x, y)
     let closest,
@@ -446,6 +451,11 @@ export function navigation(camera, canvas, room, ui, warp) {
   function turn(dx, dy, touch) {
     centering = null
     const k = ((touch ? 1.51 : 1.21) * camera.fov * deg) / innerHeight
+    if (eva?.active) {
+      eva.look(-dx * k, -dy * k)
+      dirty = true
+      return
+    }
     yaw -= dx * k
     pitch -= dy * k
     gaze()
@@ -592,7 +602,7 @@ export function navigation(camera, canvas, room, ui, warp) {
     }
     if (waitingForGesture && !warp.active && e.type === 'pointerup' && !drag.touch) requestLook()
     if (e.type === 'pointerup' && drag.dist < 5) {
-      if (warp.battle.active) ui.showControls()
+      if (warp.battle.active || eva?.active) ui.showControls()
       if (canOpen()) {
         sightline(drag.x, drag.y)
         const t = (threshold - camera.position.z) / ray.ray.direction.z
@@ -632,6 +642,46 @@ export function navigation(camera, canvas, room, ui, warp) {
     'PageUp',
     'PageDown',
   ])
+  function lift(home = false) {
+    if (eva?.active || !room.door) return
+    if (!home && (warp.running || warp.battle.active)) return ui.notice('Spacewalk requires stable orbit')
+    reset()
+    warp.command(false)
+    ui.dismiss()
+    ui.interaction()
+    ui.showControls()
+    centering = null
+    pushIn = 1
+    walking = true
+    firstChoice = false
+    triggered = home
+    elapsed = home ? 0.64 : 0
+    aperture = room.door(elapsed)
+    seated = null
+    current = -1
+    faceLift()
+    ui.changed(-1)
+    prompt()
+    if (home) doorSound()
+  }
+  function faceLift() {
+    camera.position.set(0, 2.032, threshold + 2.04)
+    yaw = 0
+    pitch = -0.114
+    scale = defaultScale = 62
+    height = camera.position.y
+    projection()
+    gaze()
+  }
+  eva?.bind(() => {
+    reset()
+    ui.dismiss()
+    ui.interaction()
+    ui.showControls()
+    scale = defaultScale = 68
+    projection()
+    canvas.focus({ preventScroll: true })
+  })
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const k = e.code
@@ -654,6 +704,14 @@ export function navigation(camera, canvas, room, ui, warp) {
     }
     if (k === 'KeyV' || k === 'Slash' || k === 'Tab') unlock()
     if (e.target.closest?.('input,textarea')) return
+    if (k === 'Digit9' && !e.repeat) {
+      lift()
+      return
+    }
+    if (eva?.shortcut(k, e.repeat)) {
+      e.preventDefault()
+      return
+    }
     if (!e.repeat && /^Digit[1-8]$/.test(k)) {
       choose(Number(k.at(-1)) - 1)
       ui.dismiss()
@@ -703,6 +761,30 @@ export function navigation(camera, canvas, room, ui, warp) {
   function tick(delta) {
     if (canvas.closest('[inert]')) return false
     const dt = Math.min(delta, 0.195)
+    const turnX = axis('ArrowLeft', 'ArrowRight'),
+      turnY = axis('PageUp', 'PageDown')
+    const boost = pressed.has('ShiftLeft') || pressed.has('ShiftRight')
+    move
+      .set(
+        axis('KeyD', 'KeyA') + touchMove.x,
+        axis('KeyS', 'KeyW') + axis('ArrowDown', 'ArrowUp') + touchMove.y,
+      )
+      .clampLength(0, 1)
+    if (eva?.active) {
+      if (turnX || turnY) eva.look(turnX * dt * 1.55, turnY * dt * 1.15)
+      const inLift = eva.inLift
+      const changed = eva.tick(dt, move, boost) || dirty
+      // Reset a sideways or zoomed departure under the return fade.
+      if (!inLift && eva.active && eva.inLift) faceLift()
+      dirty = false
+      if (eva.closing) {
+        elapsed = Math.max(0, elapsed - dt * 1.68)
+        aperture = room.door(elapsed)
+      }
+      if (!eva.active) lift(true)
+      return changed
+    }
+    eva?.refresh()
     if (pushIn < 1 && warp.battle.tactical) updateFeed()
     if (centering) {
       if (warp.running && warp.frame.phase !== 'Disengaging') {
@@ -720,8 +802,6 @@ export function navigation(camera, canvas, room, ui, warp) {
       aperture = room.door(elapsed)
       dirty = true
     }
-    const turnX = axis('ArrowLeft', 'ArrowRight'),
-      turnY = axis('PageUp', 'PageDown')
     if (turnX || turnY) {
       centering = null
       yaw += turnX * dt * 1.55
@@ -730,12 +810,6 @@ export function navigation(camera, canvas, room, ui, warp) {
     }
     const inCombat = warp.active && warp.battle.active
     if (inCombat) warp.battle.stick(touchMove.x, touchMove.y)
-    move
-      .set(
-        axis('KeyD', 'KeyA') + touchMove.x,
-        axis('KeyS', 'KeyW') + axis('ArrowDown', 'ArrowUp') + touchMove.y,
-      )
-      .clampLength(0, 1)
     if (inCombat) move.set(0, 0)
     if (move.lengthSq() > 0.002) {
       leave()
@@ -745,7 +819,7 @@ export function navigation(camera, canvas, room, ui, warp) {
         ui.changed(-1)
       }
     }
-    const speed = pressed.has('ShiftLeft') || pressed.has('ShiftRight') ? 3.3 : 1.831
+    const speed = boost ? 3.3 : 1.831
     move.rotateAround({ x: 0, y: 0 }, -yaw).multiplyScalar(speed)
     velocity.lerp(move, 1 - Math.exp(-15.1 * dt))
     const active = velocity.lengthSq() > 0.00035
@@ -779,6 +853,7 @@ export function navigation(camera, canvas, room, ui, warp) {
     return changed
   }
   function restart() {
+    eva?.reset()
     pushIn = 1
     reset()
     warp.reset()
@@ -806,6 +881,13 @@ export function navigation(camera, canvas, room, ui, warp) {
   restart()
   return {
     restart,
+    lift,
+    get away() {
+      return !!eva?.active
+    },
+    returnToBridge() {
+      eva?.state?.recover()
+    },
     takeCommand() {
       moveTo(1, positions[1])
     },

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#081522" />
     <title>USS Enterprise</title>
-    <meta name="description" content="Walk the USS Enterprise bridge, take the captain’s chair and set a course for eight star systems in this unofficial 3D fan project." />
+    <meta name="description" content="Walk the USS Enterprise bridge, step onto the saucer from the port airlock and set a course for eight star systems in this unofficial 3D fan project." />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='10' fill='%23091122'/%3E%3Cpath d='M9 39 Q14 13 23 6 Q36 18 40 40 L24 28 Z' fill='none' stroke='%23cdeeff' stroke-width='2'/%3E%3C/svg%3E"
@@ -89,7 +89,7 @@
       <canvas
         id="view"
         tabindex="0"
-        aria-label="Walkable bridge of the USS Enterprise. Use W A S D to walk, P to lock or unlock the mouse, move the mouse to look around or drag if unlocked, press E to open the bridge doors, sit or stand, and press the question mark key for controls."
+        aria-label="Walkable bridge of the USS Enterprise. Use W A S D to walk, P to lock or unlock the mouse, move the mouse to look around or drag if unlocked. Press E to interact, 9 for the turbolift, T in the lift for a spacewalk, and the question mark key for controls."
       ></canvas>
       <div id="vignette" aria-hidden="true"></div>
       <div id="stick" hidden aria-hidden="true"><span></span></div>
@@ -113,6 +113,22 @@
           <span class="touch">Left thumb to walk · Drag to look</span>
         </div>
         <div id="notice" role="status" aria-live="polite"></div>
+        <button id="portLift" aria-keyshortcuts="T" hidden>
+          <kbd>T</kbd>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15v-4a9 9 0 0 1 18 0v4l-3 4H6Zm4 4v3h10v-3M5 10l3-3h8l3 3v4l-3 2H8l-3-2Z"/></svg>
+          <strong>Spacewalk</strong><span class="divider"></span>Port airlock
+        </button>
+        <section id="eva" aria-label="Spacewalk" hidden>
+          <div id="suitMeter">
+            <div><i></i><b id="lockName">Port airlock</b><span id="lockReading"></span></div>
+            <span id="lockPhase" role="status"></span>
+            <div id="equalize"><i></i></div>
+          </div>
+          <div id="evaActions">
+            <button id="toGlass" aria-keyshortcuts="B" hidden><kbd>B</kbd><span></span></button>
+            <button id="recall" aria-keyshortcuts="X"><kbd>X</kbd><span></span></button>
+          </div>
+        </section>
         <button id="seat" hidden aria-keyshortcuts="E" aria-live="polite">
           <kbd>E</kbd>
           <svg class="touch" viewBox="0 0 24 24" aria-hidden="true">
@@ -241,6 +257,8 @@
               Slide your left thumb to walk. Drag on the right to look. Tap Sit down at a station. Tap
               Stand up anytime, even in flight. Only the captain’s chair can plot, engage or cancel a course.
               Return to the chair before deceleration to cancel.
+              In orbit, choose Turbolift in Views, then Spacewalk. Tap each action to suit up and exit.
+              Walk freely or use the guided routes. Move the stick to take over.
               Choose Auto battle at Kharon to let the crew fight. Tap a station to take it over or
               Take control to command all three. Tap the eye to hide controls, then tap the glass to restore them.
               Steer with impulse or your left thumb. Fire phasers in bursts. After cloaking, the warbird hits harder if you overheat.
@@ -272,9 +290,12 @@
                 <dd>Hold Shift</dd>
               </div>
               <div>
-                <dt>Open doors, sit or stand</dt>
+                <dt>Doors, chairs and EVA actions</dt>
                 <dd><kbd>E</kbd></dd>
               </div>
+              <div><dt>Turbolift · spacewalk in orbit</dt><dd><kbd>9</kbd><span>then</span><kbd>T</kbd></dd></div>
+              <div><dt>Walk to glass / return to hatch</dt><dd><kbd>B</kbd><span>/</span><kbd>X</kbd></dd></div>
+              <div><dt>Cancel airlock sequence</dt><dd><kbd>X</kbd></dd></div>
               <div>
                 <dt>Captain’s chair · destination</dt>
                 <dd><kbd>[</kbd><kbd>]</kbd></dd>
@@ -441,13 +462,17 @@
       </div>
     </dialog>
     <dialog id="pauseMenu" aria-labelledby="pauseTitle">
-      <div class="pauseRegistry">NCC–1701 <i></i> DECK 01</div>
+      <div class="pauseRegistry">NCC–1701 <i></i> <span id="pauseLocation">DECK 01</span></div>
       <h2 id="pauseTitle">Paused</h2>
       <button id="resumeGame" autofocus>
         <svg aria-hidden="true" viewBox="0 0 24 24">
           <path fill="currentColor" d="M6 4.5 19 12 6 19.5Z" />
         </svg>
         Resume
+      </button>
+      <button id="safeReturn" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21H5V3h15v18M12.5 4v16M2 12h8m-4-4 4 4-4 4"/></svg>
+        Return to bridge
       </button>
       <button id="pauseNightWatch" aria-keyshortcuts="N" aria-pressed="false" aria-describedby="watchHint">
         <span>Night watch<small id="watchHint">Fewer console sounds</small></span>

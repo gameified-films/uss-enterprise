@@ -3,6 +3,27 @@
 import { texture, tau } from '../src/parts.js'
 let seed = 71
 const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+// A walk can precede or follow a battle. Keep its paint independent of
+// the order in which the other two views first generate their textures.
+export function* walkMaps() {
+  let cursor = 71
+  function paint(make) {
+    const saved = seed
+    seed = cursor
+    try {
+      return make()
+    } finally {
+      cursor = seed
+      seed = saved
+    }
+  }
+  const top = paint(() => shellMap(true, 2048))
+  yield
+  const body = paint(() => skinMap('drive', 0.25))
+  yield
+  const drive = paint(() => skinMap('engine', 0.5))
+  return { top, body, drive }
+}
 const silver = (u = 0) => {
   const l = Math.floor(194 + rand() * 46 + u)
   return 'rgb(' + l + ',' + (l + 1) + ',' + (l + 2) + ')'

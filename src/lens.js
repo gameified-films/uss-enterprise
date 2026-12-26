@@ -109,17 +109,18 @@ export function createLens(renderer, camera) {
   screen.frustumCulled = false
   pass.add(screen)
   const resolution = new T.Vector2()
-  function render(scene, draw) {
+  function render(scene, draw, eye = camera) {
     renderer.getDrawingBufferSize(resolution)
-    const k = Math.tan((camera.getEffectiveFOV() * Math.PI) / 360)
-    u.scale.value.set(k * camera.aspect, k)
+    const k = Math.tan((eye.getEffectiveFOV() * Math.PI) / 360)
+    u.scale.value.set(k * eye.aspect, k)
+    u.clip.value.set(eye.near, eye.far)
     u.px.value.set(1 / resolution.x, 1 / resolution.y)
     rt.setSize(resolution.x, resolution.y)
     const output = renderer.getRenderTarget()
     renderer.setRenderTarget(rt)
     try {
       if (draw) draw()
-      else renderer.render(scene, camera)
+      else renderer.render(scene, eye)
     } finally {
       renderer.setRenderTarget(output)
     }

@@ -97,6 +97,14 @@ export function controls(effects) {
     el('locations').appendChild(b)
     return b
   })
+  const lift = document.createElement('button')
+  lift.innerHTML = '<span>Turbolift · Spacewalk</span><kbd>9</kbd>'
+  lift.onclick = () => {
+    navigation.lift()
+    dismiss()
+    el('view').focus({ preventScroll: true })
+  }
+  el('locations').appendChild(lift)
   function changed(index, title) {
     buttons.forEach((b, i) => b.setAttribute('aria-current', i === index ? 'true' : 'false'))
     if ((index >= 0 || title) && !first) notice(title || positions[index].name)
@@ -128,8 +136,8 @@ export function controls(effects) {
     }
     el('station').textContent = station.name
     const door = station.type === 'door'
-    touchIcon.setAttribute('d', door ? 'M3 21V3H21V21M12 3V21M9 11V13M15 11V13' : chairIcon)
-    el('verb').textContent = door ? 'Open bridge doors' : occupied ? 'Stand up' : 'Sit down'
+    touchIcon.setAttribute('d', station.icon || (door ? 'M3 21V3H21V21M12 3V21M9 11V13M15 11V13' : chairIcon))
+    el('verb').textContent = station.verb || (door ? 'Open bridge doors' : occupied ? 'Stand up' : 'Sit down')
   }
   seat.onclick = () => {
     if (document.pointerLockElement) return
@@ -233,6 +241,7 @@ export function controls(effects) {
         show(help)
         break
       case 'KeyV':
+        if (navigation.away) return true
         if (hidden) toggleUI()
         show(views)
         break
