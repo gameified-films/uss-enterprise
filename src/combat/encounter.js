@@ -92,8 +92,20 @@ export const maxScars = Math.ceil(100 / 13) + 2 + 2 * finishingSalvos.length + b
 // Carry only the Enterprise between encounters. Keep the clock with the
 // damage so cooling metal and settled fragments don't replay on arrival.
 export function shipCondition(s) {
-  const { time, hull, shield, scars, faults } = s
-  return { time, hull, shield, scars, faults }
+  const { time, hull, shield, scars, frameHits, faults } = s
+  return { time, hull, shield, scars, frameHits, faults }
+}
+
+// A completed spacewalk repair spends one specific hit. Never use an
+// array index that can be reassigned after closing an adjacent breach.
+export function weldHit(ship, hit) {
+  if (!ship?.hull || !hit?.loss || ship.phase) return false
+  const list = ship.scars.includes(hit) ? ship.scars : ship.frameHits
+  const index = list?.indexOf(hit) ?? -1
+  if (index < 0) return false
+  list.splice(index, 1)
+  ship.hull = Math.min(100, ship.hull + hit.loss)
+  return true
 }
 
 export function restoreShields(ship, seconds) {
@@ -144,6 +156,7 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}, ship = n
     burns: [],
     events: [],
     scars: carry(ship?.scars),
+    frameHits: carry(ship?.frameHits),
     faults: carry(ship?.faults),
     breaches: 0,
     dodged: 0,
@@ -549,15 +562,20 @@ export function encounter(seed = 0, sound = () => {}, assignments = {}, ship = n
       emit('shield', contact, { heavy, guarded, shot })
       if (heavy && !guarded) overload(shot, contact, true)
     } else {
-      s.hull = Math.max(0, s.hull - Math.round((heavy ? 31 : 13) * shot.power))
+      // Keep the exact cost of each penetration. A hit above the glass
+      // damages the pressure frame without opening a second hole below it.
+      const loss = Math.min(s.hull, Math.round((heavy ? 31 : 13) * shot.power))
+      s.hull -= loss
       s.lastHit = s.time
       s.shake = heavy ? 1.35 : 0.96
       const p = impactPoint(s, shot)
       const scale = heavy ? 1.42 : 1
       s.breaches++
       emit('breach', p, { heavy, shot })
-      if (!shot.bridge) {
-        s.scars.push({ ...p, scale, born: s.time })
+      if (shot.bridge) {
+        if (loss) s.frameHits.push({ ...p, loss, born: s.time })
+      } else {
+        s.scars.push({ ...p, scale, loss, born: s.time })
         const x = p.x + (p.x > 0 ? -3 : 3)
         const z = p.z + 4.6
         follow({ x, y: deck(x, z) + 0.45, z }, 0.32 + Math.abs(x % 4) * 0.055, heavy ? 1.06 : 0.74, false)

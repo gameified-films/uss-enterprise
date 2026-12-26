@@ -4,11 +4,12 @@ import { bolt, ring } from './finishes.js'
 import { ease } from '../course.js'
 import { intoShip, distance, route } from './surface.js'
 import { tetherGrip } from './suit.js'
+import { flightFloor } from './flight.js'
 
 const guide = { x: -0.869, z: 1.085 }
 const swivel = intoShip(guide.x, guide.z)
 const lengthStep = 0.31,
-  samples = 496,
+  samples = 600,
   facets = 10
 const { lerp } = T.MathUtils
 
@@ -172,7 +173,15 @@ export function lifeline(scene, bay, height, hook) {
   }
 
   function outside(s) {
-    const path = route(waist, swivel, 10.26)
+    const flight = s.feet.flight
+    const flying = flight.active
+    const taut = flying ? ease(0.04, 3.2, flight.altitude) : 0
+    // Once above the roof the line can pass over the crown. The sleeve
+    // rides on the shell anywhere the direct line would intersect it.
+    const path =
+      flying && (waist.y > 4 || Math.hypot(waist.x, waist.z) < 10.26)
+        ? [waist, swivel]
+        : route(waist, swivel, 10.26)
     let length = 0
     for (let i = 1; i < path.length; i++) length += distance(path[i - 1], path[i])
     let count = 0,
@@ -185,24 +194,25 @@ export function lifeline(scene, bay, height, hook) {
       const steps = Math.ceil(segment / lengthStep) + (!count ? 12 : 0)
       for (let j = 0; j < steps; j++) {
         const k = j / steps,
-          u = (walked + k * segment) / Math.max(0.001, length)
+          u = length < 0.001 ? k : (walked + k * segment) / length
         const d = walked + k * segment
         const swing = Math.sin(d * 1.79 + s.clock * 0.66) * 0.057 * Math.sin(u * Math.PI) * slack
         const x = lerp(a.x, b.x, k) + swing,
           z = lerp(a.z, b.z, k)
         const near = 1 - ease(0, 1.96, d)
-        const deck = height(x, z)
+        const deck = flying ? flightFloor(height, x, z) : height(x, z)
         const base = deck + 0.104 + 0.036 * Math.cos(d * 1.6 + s.clock * 0.52)
         const y = lerp(waist.y, socket.y, u)
         const sag = lerp(base, waist.y, near * near)
-        points[count++].set(x, Math.max(deck + 0.042, lerp(y, sag, slack)), z)
+        points[count++].set(x, Math.max(deck + 0.042, lerp(y, sag, slack * (1 - taut))), z)
       }
       walked += segment
     }
     points[count++].copy(socket)
     // Ease around proud sections of the impulse spine. Keep both ends fixed.
-    for (let i = 1; i < count - 1; i++) points[i].y = Math.max(points[i].y, points[i - 1].y - 0.17)
-    for (let i = count - 2; i > 0; i--) points[i].y = Math.max(points[i].y, points[i + 1].y - 0.17)
+    const slope = 0.17 + (taut * Math.abs(waist.y - socket.y)) / (count - 1)
+    for (let i = 1; i < count - 1; i++) points[i].y = Math.max(points[i].y, points[i - 1].y - slope)
+    for (let i = count - 2; i > 0; i--) points[i].y = Math.max(points[i].y, points[i + 1].y - slope)
     draw(count)
   }
   return (s) => {

@@ -2,6 +2,7 @@ import { MathUtils } from 'three'
 import { ease } from '../course.js'
 import { hatch, collar, windowStop, route, distance, constrainHull, limit } from './surface.js'
 import { safeRim } from './clearance.js'
+import { maneuveringPack } from './flight.js'
 
 const { clamp, lerp } = MathUtils
 const angle = (r) => Math.atan2(Math.sin(r), Math.cos(r))
@@ -13,7 +14,8 @@ const glass = { x: 0, z: -6.23 }
 // impulse spine. Small substeps give the same footing at mobile frame rates.
 export function traversal(height, reduced, footfall, hits) {
   const p = { ...hatch, y: height(hatch.x, hatch.z) }
-  const clearance = safeRim(hits)
+  const flight = maneuveringPack(p, height, hits)
+  let clearance = safeRim(hits)
   let waypoints = null,
     goal = null,
     speedX = 0,
@@ -29,21 +31,42 @@ export function traversal(height, reduced, footfall, hits) {
   const gait = { x: 0, z: 0, stride: 0, weight: 0 }
   function stop() {
     goal = waypoints = null
+    flight.target = null
     turning = false
     speedX = speedZ = 0
+  }
+  function boots() {
+    const cancel = !!flight.target
+    if (!flight.active) flight.launch(speedX, speedZ)
+    else if (!cancel) {
+      stop()
+      flight.land(clearance)
+      return
+    }
+    stop()
   }
   function guide(target) {
     const same = target === goal
     stop()
     if (!same && target) {
       goal = target
+      turning = true
+      if (flight.active) {
+        flight.land(clearance, goal)
+        return
+      }
       let step = p
       const r = Math.hypot(p.x, p.z)
-      if (clearance && r > 47 && distance(p, hatch) > 16) {
+      const nearby = goal.aim && distance(p, goal) < 3
+      if (!nearby && clearance && r > 47 && distance(p, hatch) > 16) {
         // Step directly inboard before rounding a breach near the rim.
         step = { x: (p.x * 44) / r, z: (p.z * 44) / r }
       }
-      waypoints = route(step, goal)
+      const radius = Math.hypot(goal.x, goal.z)
+      const radial = !nearby && goal.aim && radius > 44
+      const inward = radial ? { x: (goal.x * 44) / radius, z: (goal.z * 44) / radius } : goal
+      waypoints = route(step, inward)
+      if (radial) waypoints.push(goal)
       if (step === p) waypoints.shift()
       // Stop one stride short of the hatch so the cover is in view.
       // Approach from the walker's own side, even from near the rim.
@@ -55,11 +78,50 @@ export function traversal(height, reduced, footfall, hits) {
           z: lerp(hatch.z, last.z, k),
         }
       }
-      turning = true
     }
   }
-  function walk(dt, vx, vz, boost, view, guarding) {
-    if (waypoints && Math.hypot(vx, vz) > 0.04) stop()
+  function orient(dt, view, heading, remain) {
+    const aim = goal === windowStop ? glass : (goal.aim ?? goal)
+    const yaw = approach(heading, bearing(p, aim), 1 - ease(1.52, 7.1, remain))
+    let pitch =
+      goal === windowStop
+        ? lerp(-0.052, 0.042, ease(5, 21, remain))
+        : lerp(-0.805, -0.1, ease(0.7, 7, remain))
+    if (goal.aim || flight.active) {
+      const dy = (aim.y ?? height(aim.x, aim.z)) - p.y - 1.634
+      pitch = lerp(
+        pitch,
+        Math.atan2(dy, Math.max(0.7, distance(p, aim))) - view.tilt,
+        goal.aim ? 1 : ease(0, 2.5, flight.altitude),
+      )
+    }
+    view.yaw += clamp(angle(yaw - view.yaw) * (1 - Math.exp(-4 * dt)), -1.56 * dt, 1.56 * dt)
+    view.pitch = lerp(view.pitch, clamp(pitch, -1.48, 1.48), 1 - Math.exp(-3 * dt))
+    return Math.abs(angle(yaw - view.yaw)) < 0.006 && Math.abs(pitch - view.pitch) < 0.009
+  }
+  function walk(dt, vx, vz, boost, view, guarding, lift = 0, brake = false) {
+    if ((waypoints || flight.target) && (Math.hypot(vx, vz, lift) > 0.04 || brake)) stop()
+    if (flight.active) {
+      if (goal && turning) orient(dt, view, bearing(p, flight.target), distance(p, flight.target))
+      flight.step(dt, vx, vz, lift, brake, boost, view)
+      if (!flight.active) {
+        if (goal) waypoints = [{ x: p.x, z: p.z }]
+        travel = 0
+      }
+      const strafe = vx * Math.cos(view.yaw) - vz * Math.sin(view.yaw)
+      const k = 1 - Math.exp(-dt * 4.3)
+      bank = lerp(bank, reduced ? 0 : -strafe * 0.042, k)
+      tilt = lerp(tilt, 0, k)
+      slopeX *= 1 - k
+      slopeZ *= 1 - k
+      gait.weight = 0
+      view.x = p.x
+      view.z = p.z
+      view.y = p.y + 1.634
+      view.roll = bank
+      view.tilt = tilt
+      return
+    }
     let pace = boost ? 4.18 : 2.15
     if (waypoints) {
       while (waypoints.length > 1 && distance(p, waypoints[0]) < 0.58) waypoints.shift()
@@ -69,16 +131,8 @@ export function traversal(height, reduced, footfall, hits) {
       pace = Math.min(boost ? 4.18 : 3.34, remain * 3.78)
       let aligned = true
       if (turning) {
-        const aim = goal === windowStop ? glass : goal
         const heading = bearing(p, next)
-        const yaw = approach(heading, bearing(p, aim), 1 - ease(1.52, 7.1, remain))
-        const pitch =
-          goal === windowStop
-            ? lerp(-0.052, 0.042, ease(5, 21, remain))
-            : lerp(-0.805, -0.1, ease(0.7, 7, remain))
-        view.yaw += clamp(angle(yaw - view.yaw) * (1 - Math.exp(-4 * dt)), -1.56 * dt, 1.56 * dt)
-        view.pitch = lerp(view.pitch, pitch, 1 - Math.exp(-3 * dt))
-        aligned = Math.abs(angle(yaw - view.yaw)) < 0.006 && Math.abs(pitch - view.pitch) < 0.009
+        aligned = orient(dt, view, heading, remain)
         pace *= 1 - ease(0.8, 2.1, Math.abs(angle(heading - view.yaw))) * ease(3, 7, remain)
       }
       vx = (next.x - p.x) / (d || 1)
@@ -165,9 +219,14 @@ export function traversal(height, reduced, footfall, hits) {
   return {
     p,
     gait,
+    flight,
+    boots,
     walk,
     stop,
     guide,
+    rescan() {
+      clearance = safeRim(hits)
+    },
     look() {
       turning = false
     },
@@ -175,10 +234,10 @@ export function traversal(height, reduced, footfall, hits) {
       return goal
     },
     get nearHatch() {
-      return distance(p, hatch) < 1.87
+      return !flight.active && distance(p, hatch) < 1.87
     },
     get nearGlass() {
-      return distance(p, glass) < 8 && p.z < -collar + 1
+      return !flight.active && distance(p, glass) < 8 && p.z < -collar + 1
     },
     get rim() {
       return Math.hypot(p.x, p.z) > limit - 0.3
@@ -187,7 +246,7 @@ export function traversal(height, reduced, footfall, hits) {
       return !!clearance && clearance(p) < limit && Math.hypot(p.x, p.z) > clearance(p) - 0.57
     },
     get moving() {
-      return !!goal || Math.abs(speedX) + Math.abs(speedZ) > 0.001
+      return flight.active || !!goal || Math.abs(speedX) + Math.abs(speedZ) > 0.001
     },
   }
 }

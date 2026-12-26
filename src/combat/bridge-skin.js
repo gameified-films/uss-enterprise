@@ -1,3 +1,30 @@
+// Use the Kharon exterior finish in both cameras. Keep the glazing tint
+// in display space and the sill falloff in unscaled cabin coordinates.
+export const pressureGlass = /* glsl */ `
+  float sillShade(float y){
+    return 1.-.83*exp(-6.*min(abs(y-.36),abs(y-3.03)));
+  }
+  vec3 glassTint(float y,float cabinY){
+    return (vec3(.025,.07,.118)+.046*y)*sillShade(cabinY);
+  }`
+
+export const exteriorLight = /* glsl */ `
+  vec3 exteriorLight(vec3 P,vec3 n,vec3 v,vec3 key,vec3 rim,vec3 albedo,vec3 pigment,float metal,float emission){
+    vec3 col=sqrt(max(vec3(.0),albedo))*(vec3(.051,.084,.141)+max(0.,dot(n,key))*vec3(.39,.46,.57)
+                +max(0.,dot(n,rim))*vec3(.2,.16,.16));
+    float limb=pow(max(0.,dot(n,normalize(vec3(-.14,.92,-.32)))),6.);
+    col*=.69+.31*limb;
+    col+=vec3(.42,.58,.74)*pow(max(0.,dot(reflect(-v,n),normalize(vec3(.57,.38,-.73)))),28.);
+    col+=vec3(.051,.091,.153)*exp(-abs(abs(P.x)-33.)*.13-abs(P.z-82.)*.051);
+    float f=pow(1.-clamp(dot(n,v),0.,1.),3.);
+    vec3 ref=reflect(-v,n);
+    col+=vec3(.44,.67,.98)*(.29*f+pow(max(0.,dot(ref,key)),34.)*.71);
+    col+=vec3(.98,.48,.29)*pow(max(0.,dot(ref,rim)),24.)*metal*.73;
+    col+=vec3(.191,.065,.039)*max(0.,-n.y)*(.56+.51*f);
+    if(emission>0.)col=mix(col,pigment*(.97+.49*emission),min(1.,emission));
+    return col;
+  }`
+
 export const bridgeSkin = /* glsl */ `// Hull coordinates stay fixed as the observer spins. Use the same drydock
 // plate atlas as the saucer, unrolled vertically on the cylindrical wall.
 uniform vec4 rupture;
@@ -35,6 +62,7 @@ void dressBridge(vec3 p, vec3 n, inout vec3 col){
   float dark=1.-.19*exp(-abs(r-8.65)*2.1)-.23*exp(-abs(r-4.05)*3.4);
   float finish=clamp(.88+dry*2.05+paint*aa-.33*join+.19*fine,.28,1.38);
   col*=mix(1.,finish*dark,fade*(1.-.79*min(emission,1.)));
+  #ifndef INTACT_DECK
   // Carbon splashes radiate from the strike along the top and lower flange.
   vec3 q=p-vec3(.97*rupture.x,1.71*shellHeight,-6.23);
   vec2 st=vec2(q.x,q.y+.87*q.z);
@@ -64,5 +92,6 @@ void dressBridge(vec3 p, vec3 n, inout vec3 col){
     float c=exp(-console*1.35);
     col+=vec3(1.4,.29,.035)*(c*(.21+.79*soot.b)+emission)*glint*(.22+heat);
   }
+  #endif
 }
 `

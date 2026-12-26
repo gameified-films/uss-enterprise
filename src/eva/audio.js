@@ -31,6 +31,8 @@ export function suitAudio(ctx, out, air) {
   helmet.gain.value = 0
   helmet.connect(bus)
   let sealed = false
+  let jet = 0,
+    arc = 0
   let breath = 0,
     radio = 0,
     offset = 0,
@@ -68,6 +70,43 @@ export function suitAudio(ctx, out, air) {
       layer(t + 0.052, 0.082, 0.039 * k, 870, 381, impact, 0.73, side)
     }
     switch (kind) {
+      case 'release':
+        catchBolt(0, 0.71, -0.38)
+        catchBolt(0.071, 0.64, 0.38)
+        layer(0.032, 0.31, 0.061, 350, 927, swell, 0.9)
+        layer(0.067, 0.27, 0.016, 126, 211, swell)
+        break
+      case 'jets': {
+        // Suit manifold vibration, heard through the pack in vacuum.
+        const k = 0.42 + 0.58 * side
+        layer(0, 0.23, 0.071 * k, 278, 178, swell, 1.35, -0.21)
+        layer(0.009, 0.25, 0.042 * k, 861, 542, swell, 0.95, 0.19)
+        layer(0.016, 0.25, 0.017 * k, 69, 57, swell)
+        break
+      }
+      case 'toolOn':
+        catchBolt(0, 0.6, 0.45)
+        layer(0.026, 0.36, 0.032, 201, 704, swell, 1.9, 0.23)
+        layer(0.065, 0.33, 0.009, 188, 468, swell, 0, 0.11)
+        break
+      case 'arc':
+        layer(0, 0.173, 0.061, 1209, 348, swell, 1.46, 0.11)
+        layer(0.005, 0.18, 0.033, 242, 167, swell, 1.12, 0.31)
+        layer(0.012, 0.134, 0.011, 112, 93, swell, 0, 0.12)
+        layer(0.016, 0.019, 0.052, 3300, 860, impact, 1.12, 0.18)
+        layer(0.091, 0.026, 0.035, 2170, 1540, impact, 0.95, -0.08)
+        break
+      case 'toolOff':
+        layer(0, 0.28, 0.05, 432, 158, swell, 1.12, 0.32)
+        catchBolt(0.143, 0.37, 0.39)
+        break
+      case 'sealed':
+        catchBolt(0.012, 0.64, 0.3)
+        layer(0, 0.45, 0.089, 171, 64, impact, 0.89)
+        layer(0.065, 0.31, 0.016, 71, 53, swell)
+        layer(0.22, 0.075, 0.01, 908, 914, swell)
+        layer(0.335, 0.132, 0.009, 1303, 1304, swell)
+        break
       case 'ride':
         layer(0.09, 1.59, 0.051, 49, 74, swell)
         layer(0, 1.8, 0.12, 163, 380, swell, 0.84)
@@ -150,6 +189,15 @@ export function suitAudio(ctx, out, air) {
       helmet.gain.setTargetAtTime(sealed ? 1 : 0, now, 0.029)
     }
     if (!sealed) return
+    const pack = s.feet?.flight
+    if (pack?.active && pack.thrust > 0.05 && now >= jet) {
+      play('jets', pack.thrust)
+      jet = now + 0.143
+    }
+    if (s.kit?.progress > 0 && now >= arc) {
+      play('arc')
+      arc = now + 0.107 + 0.013 * Math.sin(14.3 * s.clock)
+    }
     if (now >= breath) {
       breath = now + 4.57 + 0.31 * Math.sin(s.clock)
       play('breath')

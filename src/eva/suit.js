@@ -31,7 +31,7 @@ export function railGrip(table) {
   }
 }
 
-function dyeSuit(hand) {
+export function dyeSuit(hand) {
   const { geometry, material } = hand.children[0]
   const { color, tailor } = geometry.attributes
   // Dye this suit only. Leave the emergency grip and its lighting alone.
@@ -243,6 +243,14 @@ export function footwear(bay, m) {
       const dz = power ? side * power * 0.232 * Math.cos(phase) * gait.z : 0
       const up = power * Math.max(0, -side * Math.sin(phase))
       shoe.position.set(side * 0.145 + dx, 0.015, 0.115 + dz)
+      if (feet?.flight.active) {
+        const float = ease(0, 1.5, feet.flight.altitude)
+        const sway = s.reduced ? 0 : Math.sin(1.31 * s.clock + side)
+        shoe.position.z -= float * (0.24 + side * 0.06 + 0.032 * sway)
+        shoe.position.y += float * (0.13 + 0.022 * sway)
+        shoe.rotation.set(float * (-0.29 + 0.044 * sway), -side * 0.124, side * 0.069 * float, 'YXZ')
+        continue
+      }
       if (s.outside) {
         position.copy(shoe.position).applyMatrix4(pair.matrixWorld)
         const floor = height(position.x, position.z)

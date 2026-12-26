@@ -62,6 +62,12 @@ try {
       'deckStep',
       'boots',
       'step',
+      'release',
+      'jets',
+      'arc',
+      'toolOn',
+      'toolOff',
+      'sealed',
     ]) {
       const audio = await render(3.5, [[0, (mix) => mix.play(kind)]])
       measure(audio)

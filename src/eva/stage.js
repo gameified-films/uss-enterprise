@@ -11,7 +11,8 @@ import { buildFooting } from './footing.js'
 import { plateShip, glassMaterial } from './hull.js'
 import { surround } from './sky.js'
 import { runningLights } from './lights.js'
-import { fittings } from './fixtures.js'
+import { welder } from './welder.js'
+import { weldScale } from './repairs.js'
 
 function liveBridge(bridge, pane, reduced) {
   const { renderer, scene, cull, simplify, damage, room } = bridge
@@ -35,14 +36,14 @@ function liveBridge(bridge, pane, reduced) {
     projection = new T.Matrix4()
   const glassBox = new T.Box3().setFromObject(pane)
   view.matrixAutoUpdate = false
-  pane.material = glassMaterial({ value: buffer.texture }, amount, screen, bridge.glass)
+  pane.material = glassMaterial({ value: buffer.texture }, amount, screen)
   function update(eye, t, ship, quick) {
     amount.value = 0
     const p = eye.position
     if (p.z >= jambZ || p.z < -39 || Math.abs(p.x) > 28) return
     frustum.setFromProjectionMatrix(projection.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse))
     if (!frustum.intersectsBox(glassBox)) return
-    const factor = (1 - ease(19, 36, Math.hypot(p.x, p.z))) * ease(0, 1.5, jambZ - p.z)
+    const factor = (1 - ease(12, 23, Math.hypot(p.x, p.z))) * ease(0, 1.5, jambZ - p.z)
     if (!factor) return
     amount.value = factor
     renderer.getDrawingBufferSize(screen.value)
@@ -50,7 +51,7 @@ function liveBridge(bridge, pane, reduced) {
     const width = Math.ceil(screen.value.x * k),
       height = Math.ceil(screen.value.y * k)
     // Reuse a still eye between instrument refreshes. The glass itself
-    // and its reflection of the sky always render with the exterior.
+    // always renders with the exterior.
     if (
       t >= last &&
       t - last < 1 / 15 &&
@@ -130,7 +131,7 @@ export function* createStage(bridge, warp, reduced) {
   // Fit the chamber against the actual top triangles first. The paint,
   // fittings and long-range collision map aren't needed until the outer
   // hatch opens. Yield a usable chamber while those are still in progress.
-  const assembly = assembleShip({ deferMaps: true, eva: true, fittings })
+  const assembly = assembleShip({ deferMaps: true, eva: true })
   const upper = assembly.next().value
   const ship = upper.parent
   ship.scale.setScalar(scale)
@@ -144,9 +145,10 @@ export function* createStage(bridge, warp, reduced) {
   const slope = (height(forward.x, forward.z) - height(aft.x, aft.z)) / 2
   const equipment = yield* chamber(scene, glass.uGrain, ground, slope, at)
   const boots = { value: new T.Vector3(0, -100, 0) }
-  let window, deck, sky
+  const glow = { value: new T.Vector4(0, 0, 0, 0) }
+  let window, deck, sky, tool
   const textures = new Set()
-  const stage = { height: at, render, dispose }
+  const stage = { height: at, render, dispose, eye }
   yield stage
   const maps = yield* walkMaps()
   for (const value of Object.values(maps)) textures.add(value)
@@ -167,7 +169,8 @@ export function* createStage(bridge, warp, reduced) {
   scene.add(deck)
   sky = surround(glass)
   scene.add(sky)
-  plateShip(ship, deck, pane, glass, equipment.inverse, boots)
+  plateShip(ship, deck, pane, { ...glass, weld: glow }, equipment.inverse, boots)
+  if (warp.ship?.hull < 100) tool = welder(scene, equipment.finishes, at, reduced)
   runningLights(ship, lamps, glass, reduced)
   window = liveBridge(bridge, pane, reduced)
   // Rigid assemblies were modelled as nested groups. Update the static
@@ -201,7 +204,13 @@ export function* createStage(bridge, warp, reduced) {
     const hits = condition?.scars ?? []
     const u = glass
     u.wounds.value = hits.length
-    for (const [i, h] of hits.entries()) u.scars.value[i].set(h.x, h.z, h.scale, condition.time - h.born)
+    for (const [i, h] of hits.entries()) {
+      // Close this breach in the EVA pass only. Interrupted work never
+      // changes the voyage or consumes the damage record.
+      const weld = s.kit?.work?.hit === h ? weldScale(s.kit.progress) : 1
+      u.scars.value[i].set(h.x, h.z, h.scale * weld, condition.time - h.born)
+    }
+    if (tool && s.kit) tool(s, eye, glow.value)
     if (s.outside) window.update(eye, t, condition, quick)
     if (quick) renderer.render(scene, eye)
     else lens.render(scene, null, eye)

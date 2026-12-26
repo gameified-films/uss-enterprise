@@ -85,6 +85,12 @@ async function exercise(touch) {
         inner: s?.inner,
         time: s?.time,
         x: s?.pose.x,
+        y: s?.pose.y,
+        flying: s?.feet?.flight.active,
+        speed: s?.feet?.flight.speed,
+        altitude: s?.feet?.flight.altitude,
+        progress: s?.kit?.progress,
+        damage: s?.kit?.remaining(),
         yaw: s?.pose.yaw,
         z: s?.pose.z,
         roll: s?.pose.roll,
@@ -109,7 +115,18 @@ async function exercise(touch) {
     const overlaps = await page.evaluate(() => {
       const boxes = []
       const fail = []
-      for (const id of ['seat', 'portLift', 'suitMeter', 'pauseGame', 'toGlass', 'recall', 'dock']) {
+      for (const id of [
+        'seat',
+        'portLift',
+        'suitMeter',
+        'pauseGame',
+        'toGlass',
+        'recall',
+        'dock',
+        'magBoots',
+        'toDamage',
+        'jets',
+      ]) {
         const e = document.getElementById(id)
         if (!e?.getClientRects().length) continue
         const b = e.getBoundingClientRect()
@@ -237,6 +254,50 @@ async function exercise(touch) {
   assert(!moved.outer && !moved.hatch)
   if (touch) assert.equal(moved.roll, 0)
   await controls()
+  const toggle = () => (touch ? click('magBoots') : key('z'))
+  async function burn(code, id, seconds) {
+    if (touch) {
+      const driver = await page.context().newCDPSession(page)
+      const box = await page.locator('#' + id).boundingBox()
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      await driver.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+      await step(seconds)
+      await driver.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await driver.detach()
+    } else {
+      await page.keyboard.down(code)
+      await step(seconds)
+      await page.keyboard.up(code)
+    }
+  }
+  await toggle()
+  await visible('jets')
+  await controls()
+  await burn('Space', 'ascend', 1.18)
+  const risen = await state()
+  assert(risen.flying && risen.altitude > 4 && risen.y > moved.y + 4)
+  await step(0.6)
+  assert((await state()).y > risen.y + 3)
+  await pause()
+  await burn('q', 'brake', 1.15)
+  const stopped = await state()
+  assert.equal(stopped.speed, 0)
+  if (touch) await click('ascend')
+  else await key('Space')
+  await step(0.1)
+  const pulse = await state()
+  assert(pulse.speed > 0 && pulse.speed < 0.2)
+  await step(0.1)
+  assert.equal((await state()).speed, pulse.speed)
+  await burn('q', 'brake', 0.1)
+  await burn('c', 'descend', 0.62)
+  assert((await state()).y < stopped.y - 0.6)
+  await frame()
+  await toggle()
+  await step(10)
+  assert(!(await state()).flying)
+  assert(!(await page.isVisible('#jets')))
+  assert(!(await page.isVisible('#toDamage')))
   if (touch) await click('toGlass')
   else await key('b')
   await page.waitForFunction(() => !!tour.eva.state.feet.goal, null, { timeout: 3000 })
@@ -309,7 +370,7 @@ async function exercise(touch) {
     const condition = () =>
       page.evaluate(() => {
         const { ship } = tour.warp
-        return { hull: ship.hull, faults: ship.faults, scars: ship.scars }
+        return { hull: ship.hull, faults: ship.faults, scars: ship.scars, frameHits: ship.frameHits }
       })
     for (let i = 0; i < 200 && (await condition()).hull === 100; i++) await advance(0.25)
     await key('x')
@@ -339,6 +400,64 @@ async function exercise(touch) {
     assert.deepEqual(await condition(), before)
     assert.equal((await state()).orbit, 3)
     console.log('Kharon to Vesper, preserved hull', before.hull, 'scars', before.scars.length)
+    await key('9')
+    await leave(false)
+    const repairs = before.scars.length + before.frameHits.length
+    assert.equal((await state()).damage, repairs)
+    await visible('toDamage')
+    for (let i = 0; i < repairs; i++) {
+      await key('z')
+      await key('r')
+      await step(2)
+      assert((await state()).guided)
+      await controls()
+      await step(22)
+      const atSite = await at('deck')
+      assert(!atSite.flying && !atSite.guided)
+      await action()
+      await step(1.5)
+      const work = await state()
+      assert(work.progress > 0 && work.progress < 1)
+      const initial = await condition()
+      if (i === 0) {
+        await pause()
+        await key('e')
+        await step(6)
+        assert.deepEqual(await condition(), before)
+        await action()
+        await step(1.5)
+      }
+      await frame()
+      const value = await page.evaluate(() => tour.eva.state.kit.work.hit.loss)
+      await step(5)
+      const after = await condition()
+      assert.equal(after.hull, initial.hull + value)
+      assert.equal((await state()).damage, repairs - i - 1)
+      assert.deepEqual(after.faults, before.faults)
+    }
+    assert.equal((await condition()).hull, 100)
+    assert(!(await page.isVisible('#toDamage')))
+    await frame()
+    await key('z')
+    await burn('Space', 'ascend', 1)
+    await click('pauseGame')
+    await click('safeReturn')
+    await step(56)
+    await at('home')
+    await key('2')
+    await key('e')
+    assert.equal(await page.textContent('#hullStatus'), '100%')
+    await key(']')
+    await key('j')
+    await advance(44)
+    assert.notEqual((await state()).orbit, 3)
+    const repaired = await condition()
+    assert.equal(repaired.hull, 100)
+    assert(!repaired.scars.length && !repaired.frameHits.length)
+    assert.deepEqual(repaired.faults, before.faults)
+    console.log(
+      'Tethered flight, repair cancellation, ' + repairs + ' repairs and 100% hull after warp passed',
+    )
     await key('9')
     await start()
   }

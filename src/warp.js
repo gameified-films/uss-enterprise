@@ -1,6 +1,6 @@
 import './warp.css'
 import { commandDeck } from './combat/command.js'
-import { restoreShields, shipCondition } from './combat/encounter.js'
+import { restoreShields, shipCondition, weldHit } from './combat/encounter.js'
 import { approachFor } from './approach.js'
 import { arrivalRoll, settleSeconds } from './inertia.js'
 import { systems, duration, drop, exitHit, transitDelay, recovery, bearing, flightFrame } from './course.js'
@@ -94,9 +94,18 @@ export function createWarp(ui, reduced, manual) {
   const shipStatus = el('shipStatus')
   function retain(state) {
     ship = shipCondition(state)
+    showHull()
+    showShields()
+  }
+  function showHull() {
     el('hullStatus').textContent = ship.hull + '%'
     shipStatus.classList.toggle('critical', ship.hull <= 20)
-    showShields()
+  }
+  function repair(hit) {
+    if (battle.active || running || evacuation || !weldHit(ship, hit)) return false
+    showHull()
+    dirty = true
+    return true
   }
   function showShields() {
     const value = Math.ceil(ship.shield) + '%'
@@ -396,6 +405,7 @@ export function createWarp(ui, reduced, manual) {
     roll,
     battle,
     command,
+    repair,
     reset,
     tick,
     shortcut,

@@ -658,7 +658,7 @@ assert.equal(returning.shield, 100)
 assert.equal(returning.enemyHull, 100)
 assert.equal(returning.breaches, 0)
 assert(!returning.events.length && !returning.incoming.length && !returning.shots.length)
-for (const key of ['scars', 'faults']) {
+for (const key of ['scars', 'frameHits', 'faults']) {
   const expected = condition[key].map((hit) => ({ ...hit, born: hit.born - condition.time }))
   assert.deepEqual(returning[key], expected)
   assert.notEqual(returning[key], condition[key])
@@ -694,7 +694,11 @@ for (let n = 0; n < 100; n++) {
   }
   assert(s.end > 34 && s.end < 90)
   assert(s.phase === 'victory' || s.phase === 'defeat')
-  if (s.phase === 'victory') won++
+  if (s.phase === 'victory') {
+    won++
+    const repairable = [...s.scars, ...s.frameHits].reduce((total, hit) => total + hit.loss, 0)
+    assert.equal(s.hull + repairable, 100)
+  }
   interrupted += s.interrupted
   defended += s.blocked
   dodged += s.dodged

@@ -182,6 +182,7 @@ export function* chamber(scene, grain, ground, slope, height) {
   })
   return {
     bay,
+    finishes: m,
     inverse,
     update(s) {
       m.pressure.value = s.pressure

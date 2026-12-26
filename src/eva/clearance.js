@@ -3,7 +3,7 @@ import { ease } from '../course.js'
 
 // Interior hits expose a lower deck. A rim hit can remove the deck
 // entirely. Keep the player on the inboard side of those torn edges.
-// Read a snapshot of the voyage scars, never move or repair them.
+// Rebuild the small list of limits after each completed hull weld.
 export function safeRim(hits = []) {
   const cuts = []
   for (const hit of hits) {

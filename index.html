@@ -122,11 +122,20 @@
           <div id="suitMeter">
             <div><i></i><b id="lockName">Port airlock</b><span id="lockReading"></span></div>
             <span id="lockPhase" role="status"></span>
+            <div id="suitData" hidden><span id="motionReading"></span><span id="healthReading"></span></div>
             <div id="equalize"><i></i></div>
           </div>
+          <div id="repairMark" aria-hidden="true" hidden><i></i><span></span></div>
           <div id="evaActions">
+            <button id="magBoots" aria-keyshortcuts="Z" hidden><kbd>Z</kbd><span>Release boots</span></button>
+            <button id="toDamage" aria-keyshortcuts="R" hidden><kbd>R</kbd><span>Find damage</span></button>
             <button id="toGlass" aria-keyshortcuts="B" hidden><kbd>B</kbd><span></span></button>
             <button id="recall" aria-keyshortcuts="X"><kbd>X</kbd><span></span></button>
+          </div>
+          <div id="jets" role="group" aria-label="Suit thrusters" hidden>
+            <button id="ascend" aria-keyshortcuts="Space"><kbd>Space</kbd>Rise</button>
+            <button id="descend" aria-keyshortcuts="C"><kbd>C</kbd>Lower</button>
+            <button id="brake" aria-keyshortcuts="Q"><kbd>Q</kbd>Brake</button>
           </div>
         </section>
         <button id="seat" hidden aria-keyshortcuts="E" aria-live="polite">
@@ -259,6 +268,8 @@
               Return to the chair before deceleration to cancel.
               In orbit, choose Turbolift in Views, then Spacewalk. Tap each action to suit up and exit.
               Walk freely or use the guided routes. Move the stick to take over.
+              Release boots to fly with the stick. Hold Rise, Lower or Brake. Lock boots to land.
+              After a battle, use Find damage, then Weld. Moving cancels the weld.
               Choose Auto battle at Kharon to let the crew fight. Tap a station to take it over or
               Take control to command all three. Tap the eye to hide controls, then tap the glass to restore them.
               Steer with impulse or your left thumb. Fire phasers in bursts. After cloaking, the warbird hits harder if you overheat.
@@ -294,7 +305,11 @@
                 <dd><kbd>E</kbd></dd>
               </div>
               <div><dt>Turbolift · spacewalk in orbit</dt><dd><kbd>9</kbd><span>then</span><kbd>T</kbd></dd></div>
-              <div><dt>Walk to glass / return to hatch</dt><dd><kbd>B</kbd><span>/</span><kbd>X</kbd></dd></div>
+              <div><dt>Guide to glass / hatch</dt><dd><kbd>B</kbd><span>/</span><kbd>X</kbd></dd></div>
+              <div><dt>Release / lock magnetic boots</dt><dd><kbd>Z</kbd></dd></div>
+              <div><dt>Fly toward view / strafe</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd></div>
+              <div><dt>Rise / lower / brake</dt><dd><kbd>Space</kbd><kbd>C</kbd><kbd>Q</kbd></dd></div>
+              <div><dt>Find damage / weld on foot</dt><dd><kbd>R</kbd><span>then</span><kbd>E</kbd></dd></div>
               <div><dt>Cancel airlock sequence</dt><dd><kbd>X</kbd></dd></div>
               <div>
                 <dt>Captain’s chair · destination</dt>

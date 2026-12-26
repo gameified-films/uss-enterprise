@@ -1,26 +1,16 @@
 import * as T from 'three'
 import { bowPaint, plating } from '../combat/plating.js'
 import { maxScars } from '../combat/encounter.js'
-import { environment } from './sky.js'
+import { bridgeSkin, exteriorLight, pressureGlass } from '../combat/bridge-skin.js'
+import { shellHeight } from '../layout.js'
 
 const surfaceVertex = `
   varying vec2 st;
   varying vec3 P,N;
-  #ifdef EVA_TRIM
-    attribute vec4 finish;
-    attribute float intensity;
-    varying vec3 pigment;
-    varying float metal, emission;
-  #endif
   void main(){
-    #ifdef EVA_TRIM
-      pigment=finish.rgb;
-      metal=finish.a;
-      emission=intensity;
-    #endif
     st=uv;
     P=(modelMatrix*vec4(position,1.)).xyz;
-    N=transpose(mat3(viewMatrix))*normalMatrix*normal;
+    N=normalize(mat3(modelMatrix)*normal);
     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
   }`
 
@@ -32,15 +22,10 @@ const metalShader = `
   uniform sampler2D paint,bow,uGrain;
   uniform float destination,heading,t;
   uniform vec3 courseView,spill,boots;
-  #ifdef EVA_TRIM
-    varying float metal,emission;
-    varying vec3 pigment;
-  #else
-    uniform float metal,emission;
-    uniform vec3 pigment;
-  #endif
-  uniform vec4 flight;
-  uniform bool collector,panels;
+  uniform float metal,emission;
+  uniform vec3 pigment;
+  uniform vec4 flight,weld;
+  uniform bool collector;
   uniform mat4 intoBay;
   uniform int wounds;
   #define MAX_SCARS ${maxScars}
@@ -48,6 +33,10 @@ const metalShader = `
   vec4 fog(vec2 p){return texture(uGrain,(p+.5)/256.);}
   ${plating}
   ${bowPaint}
+  #define INTACT_DECK
+  const float shellHeight = ${shellHeight};
+  ${exteriorLight}
+  ${bridgeSkin}
   float boxDistance(vec2 p,vec2 b,float r){
     vec2 q=abs(p)-b+r;
     return length(max(q,0.))+min(max(q.x,q.y),0.)-r;
@@ -148,15 +137,6 @@ const metalShader = `
       col*=1.-.41*exp(-max(0.,recess)*7.);
       col*=1.-.35*exp(-6.*max(0.,boxDistance(bay.xz,vec2(1.16,.94),.19)));
       col=detail(P.xz,col,radial,v);
-    #else
-      if(panels && P.y> -8.8 && radial<69.6){
-        col=detail(P.xz,col,radial,v);
-        float a=atan(P.x,-P.z);
-        float line=stripe(fract(a*7.6394+.5)-.5,.009);
-        float joint=stripe(fract(P.y*2.34+.28)-.5,.012);
-        col*=1.-.33*line-.24*joint;
-        col+=vec3(.044,.085,.152)*pow(1.-abs(n.y),1.6);
-      }
     #endif
     if(emission>0.)col=mix(col,sqrt(max(pigment,vec3(0.)))*(.84+.23*emission),min(1.,emission));
     if(collector){
@@ -171,6 +151,13 @@ const metalShader = `
       col+=vec3(.43,.57,.65)*pow(max(0.,1.-rho),4.);
       col+=vec3(.21,.34,.41)*pow(max(0.,1.-rho),1.92);
     }
+    // Keep the complete command deck and collar on the original exterior
+    // shader. No added trim, deck engraving or visor lights on the shell.
+    if(P.y > -1.7 && dot(P.xz,P.xz)<340.){
+      col=exteriorLight(P,n,v,normalize(vec3(-.58,.72,-.42)),normalize(vec3(.62,.42,.19)),
+                        albedo,pigment,metal,emission);
+      dressBridge(P,n,col);
+    }
     if(P.y> -9.76 && radial<70.){
       float mask=1.;
       breakPlating(P.xz,col,mask);
@@ -178,7 +165,12 @@ const metalShader = `
       vec2 d=P.xz-boots.xz;
       float under=exp(-4.7*dot(d,d));
       vec2 shadow=d-vec2(.37,.45);
-      col*=1.-.48*under-.24*exp(-dot(shadow,shadow)*2.71);
+      float contact=1.-smoothstep(1.75,3.42,boots.y-P.y);
+      col*=1.-contact*(.48*under+.24*exp(-dot(shadow,shadow)*2.71));
+      if(weld.w>0.){
+        vec3 reach=weld.xyz-P;
+        col+=vec3(.066,.37,.81)*weld.w/(.27+dot(reach,reach)*3.17);
+      }
     }
     gl_FragColor=sRGBTransferEOTF(vec4(clamp(col,0.,1.),1.));
     #include <colorspace_fragment>
@@ -194,7 +186,6 @@ export function plateShip(ship, deck, pane, uniforms, inverse, boots) {
       if (!cache.has(m)) {
         const defines = {}
         if (m.map) defines.PAINT = 1
-        if (m.userData.evaTrim) defines.EVA_TRIM = 1
         if (m.userData.drydock) defines.BOW = 1
         cache.set(
           m,
@@ -209,7 +200,6 @@ export function plateShip(ship, deck, pane, uniforms, inverse, boots) {
               metal: { value: m.userData.metal },
               emission: { value: m.userData.emit },
               collector: { value: m.userData.zone === 2 },
-              panels: { value: root === deck || !!m.userData.walkable },
             },
             vertexShader: surfaceVertex,
             fragmentShader: metalShader,
@@ -222,9 +212,9 @@ export function plateShip(ship, deck, pane, uniforms, inverse, boots) {
 
 // The live room is projected through the original curved pane. Never
 // draw it across the opaque lip or beyond the edge of the pressure frame.
-export function glassMaterial(cabin, weight, screen, orbitUniforms) {
+export function glassMaterial(cabin, weight, screen) {
   return new T.ShaderMaterial({
-    uniforms: { ...orbitUniforms, cabin, weight, screen },
+    uniforms: { cabin, weight, screen },
     side: T.DoubleSide,
     vertexShader: surfaceVertex,
     fragmentShader: `
@@ -232,27 +222,15 @@ export function glassMaterial(cabin, weight, screen, orbitUniforms) {
       uniform vec2 screen;
       uniform float weight;
       uniform sampler2D cabin;
-      ${environment}
+      ${pressureGlass}
       void main(){
-        vec3 v=normalize(cameraPosition-P),n=normalize(N);
-        vec3 r=reflect(-v,n);
-        float f=pow(1.-abs(dot(v,n)),3.);
-        vec3 col=vec3(.009,.021,.051)+vec3(.012,.043,.088)*P.y;
+        float cabinY=P.y/${shellHeight};
+        vec3 tint=glassTint(P.y,cabinY);
+        vec3 v=normalize(cameraPosition-P);
+        float facing=clamp(dot(v,normalize(N)),0.,1.);
         vec3 live=texture2D(cabin,gl_FragCoord.xy/screen).rgb;
-        col=mix(col,live*vec3(.51,.667,.743),weight*(1.-.91*f));
-        // The outer anti-reflective coating still picks up the moving
-        // horizon. Suppress the sky below the saucer's own horizon.
-        vec3 reflected=orbit(r);
-        float horizon=smoothstep(-.24,-.05,r.y);
-        vec3 reflectedHull=vec3(.136,.21,.36)*(1.-smoothstep(-.35,-.08,r.y));
-        col+=mix(reflectedHull,reflected*reflected,horizon)*(.22+.73*f);
-        vec2 d=vec2(4.74-abs(P.x),min(P.y-.179,1.567-P.y)*2.5);
-        float edge=min(d.x,d.y);
-        col*=.09+.91*smoothstep(0.,.22,edge);
-        col+=vec3(.025,.13,.23)*exp(-96.*abs(edge-.074));
-        col+=vec3(.15,.27,.39)*exp(-145.*abs(edge-.047));
-        col+=vec3(.027,.064,.14)*pow(1.-clamp(abs(r.y-.087),0.,1.),18.);
-        col+=vec3(.018,.072,.14)*(f+.27*max(0.,-r.y));
+        vec3 col=sRGBTransferEOTF(vec4(tint,1.)).rgb;
+        col+=live*vec3(.31,.395,.48)*sillShade(cabinY)*weight*smoothstep(.08,.91,facing);
         gl_FragColor=vec4(col,1.);
         #include <colorspace_fragment>
       }`,

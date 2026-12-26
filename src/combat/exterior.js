@@ -61,7 +61,14 @@ function makeScene(renderer) {
     // aligned with the ship, so looking around from the same spot is free.
     const height = quick ? 320 : Math.min(1050, Math.max(540, Math.round(renderer.domElement.height * 0.98)))
     const cooled = !s.phase && s.time - s.scars.at(-1).born > 18
-    if (cooled && cooledHull === s && camera.position.equals(eye.position) && buffer.height === height)
+    // A spacewalk can remove an old scar while the observer is away.
+    if (
+      cooled &&
+      cooledHull?.ship === s &&
+      cooledHull.count === s.scars.length &&
+      camera.position.equals(eye.position) &&
+      buffer.height === height
+    )
       return buffer.texture
     cooledHull = null
     if (s.failure?.opened) {
@@ -95,7 +102,7 @@ function makeScene(renderer) {
       renderer.setRenderTarget(previous)
       renderer.setClearColor(bg, alpha)
     }
-    if (cooled) cooledHull = s
+    if (cooled) cooledHull = { ship: s, count: s.scars.length }
     return buffer.texture
   }
   return { preload, render }

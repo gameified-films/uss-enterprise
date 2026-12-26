@@ -220,6 +220,7 @@ export function navigation(camera, canvas, room, ui, warp, eva) {
   function reset() {
     hovered = null
     pressed.clear()
+    eva?.release()
     warp.battle.release()
     velocity.set(0, 0)
     touchMove.set(0, 0)
@@ -750,7 +751,10 @@ export function navigation(camera, canvas, room, ui, warp, eva) {
       pressed.add(k)
     }
   })
-  window.addEventListener('keyup', (e) => pressed.delete(e.code))
+  window.addEventListener('keyup', (e) => {
+    pressed.delete(e.code)
+    eva?.release(e.code)
+  })
   window.addEventListener('blur', () => {
     unlock()
     reset()

@@ -37,6 +37,24 @@ function touchButton(button, enabled) {
 
 export function spacewalk(ui, warp, reduced, bridge) {
   const panel = display(ui, warp)
+  const held = new Set()
+  const pads = new Map()
+  // A tap can start and finish between two renders on slower touch devices.
+  // Give it one simulation frame, unless the pilot pauses or changes modes.
+  const taps = new Set()
+  let changed = false
+  const commands = { KeyX: 'back', KeyB: 'guide', KeyZ: 'boots', KeyR: 'locate' }
+  function release(code) {
+    if (code) held.delete(code)
+    else {
+      held.clear()
+      pads.clear()
+      taps.clear()
+    }
+    for (const [key, button] of jets) {
+      if (!code || key === code) button.classList.toggle('firing', held.has(key) || pads.has(key))
+    }
+  }
   let begin,
     stage,
     trip,
@@ -69,6 +87,7 @@ export function spacewalk(ui, warp, reduced, bridge) {
   }
   function reset() {
     if (!trip) return
+    release()
     evaMix(null)
     loading?.return()
     loading = null
@@ -82,13 +101,17 @@ export function spacewalk(ui, warp, reduced, bridge) {
     ui.dismiss()
     if (which === 'board') board()
     else if (trip) {
+      taps.clear()
       trip[which]()
+      changed = true
       panel.draw(trip)
     }
     bridge.renderer.domElement.focus({ preventScroll: true })
   }
   for (const [id, action] of [
     ['portLift', 'board'],
+    ['magBoots', 'boots'],
+    ['toDamage', 'locate'],
     ['toGlass', 'guide'],
     ['recall', 'back'],
   ]) {
@@ -97,6 +120,30 @@ export function spacewalk(ui, warp, reduced, bridge) {
     button.onclick = () => {
       if (!document.pointerLockElement) press(action)
     }
+  }
+  const jets = new Map([
+    ['Space', document.getElementById('ascend')],
+    ['KeyC', document.getElementById('descend')],
+    ['KeyQ', document.getElementById('brake')],
+  ])
+  for (const [code, button] of jets) {
+    button.addEventListener('pointerdown', (e) => {
+      if (document.pointerLockElement || !trip?.feet?.flight.active || e.button !== 0) return
+      e.preventDefault()
+      ui.interaction()
+      button.setPointerCapture(e.pointerId)
+      pads.set(code, e.pointerId)
+      taps.add(code)
+      button.classList.add('firing')
+    })
+    function end(e) {
+      if (pads.get(code) !== e.pointerId) return
+      pads.delete(code)
+      if (e.type !== 'pointerup') taps.delete(code)
+      button.classList.toggle('firing', held.has(code))
+    }
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'])
+      button.addEventListener(event, end)
   }
   touchButton(document.getElementById('seat'), () => !!trip)
   function shortcut(code, repeat) {
@@ -108,16 +155,27 @@ export function spacewalk(ui, warp, reduced, bridge) {
       return true
     }
     if (!trip) return false
-    if (code === 'KeyX' || code === 'KeyB') {
-      if (!repeat) press(code === 'KeyX' ? 'back' : 'guide')
+    if (commands[code]) {
+      if (!repeat) press(commands[code])
       return true
     }
-    return /^Digit[1-8]$/.test(code) || code === 'KeyR'
+    if (jets.has(code) && trip.feet?.flight.active) {
+      if (!repeat) {
+        ui.interaction()
+        ui.dismiss()
+        held.add(code)
+        taps.add(code)
+        jets.get(code).classList.add('firing')
+      }
+      return true
+    }
+    return /^Digit[1-8]$/.test(code)
   }
   return {
     offer,
     refresh,
     reset,
+    release,
     shortcut,
     bind(fn) {
       begin = fn
@@ -157,7 +215,7 @@ export function spacewalk(ui, warp, reduced, bridge) {
               trip.cabinReady = true
             }
             if (part.done) {
-              trip.attach(stage.height, warp.ship?.scars)
+              trip.attach(stage.height, warp.ship, warp.repair)
               loading = null
               break
             }
@@ -170,8 +228,19 @@ export function spacewalk(ui, warp, reduced, bridge) {
         }
       }
       const phase = trip.phase
-      const { x, z, yaw, pitch } = trip.pose
-      trip.tick(Math.max(0, dt), move.x, move.y, boost)
+      const { x, y, z, yaw, pitch } = trip.pose
+      const working = !!trip.kit?.work
+      const down = (code) => held.has(code) || pads.has(code) || taps.has(code)
+      trip.tick(
+        Math.max(0, dt),
+        move.x,
+        move.y,
+        boost,
+        Number(down('Space')) - Number(down('KeyC')),
+        down('KeyQ'),
+      )
+      if (dt > 0) taps.clear()
+      if (!trip.feet?.flight.active && (held.size || pads.size)) release()
       if (trip.phase === 'home') {
         reset()
         return true
@@ -179,9 +248,18 @@ export function spacewalk(ui, warp, reduced, bridge) {
       panel.draw(trip)
       evaMix(trip)
       const p = trip.pose
+      const inputChanged = changed
+      changed = false
       return (
+        inputChanged ||
         phase !== trip.phase ||
-        Math.abs(x - p.x) + Math.abs(z - p.z) + Math.abs(yaw - p.yaw) + Math.abs(pitch - p.pitch) > 0.0001 ||
+        working ||
+        Math.abs(x - p.x) +
+          Math.abs(y - p.y) +
+          Math.abs(z - p.z) +
+          Math.abs(yaw - p.yaw) +
+          Math.abs(pitch - p.pitch) >
+          0.0001 ||
         trip.feet?.moving ||
         [
           'ride',
@@ -202,6 +280,7 @@ export function spacewalk(ui, warp, reduced, bridge) {
     render(t, quick) {
       audioPosition(bridge.camera, 1, trip.pressure * (0.47 - 0.412 * trip.helmet))
       stage.render(trip, t, quick)
+      panel.marker(trip, stage.eye)
     },
   }
 }

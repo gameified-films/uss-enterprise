@@ -3,6 +3,7 @@ import { ease } from '../course.js'
 import { settleSeconds } from '../inertia.js'
 import { chamberYaw, hatch, intoShip, windowStop, distance } from './surface.js'
 import { traversal } from './traverse.js'
+import { serviceKit } from './repairs.js'
 
 // The platform, both seals, pressure gauge, sound and player all follow
 // one clock. A pause cannot leave a CSS timer or a door travelling alone.
@@ -51,11 +52,12 @@ export function sequence(height, reduced, sound) {
     feet: null,
     cabinReady: !!height,
   }
-  function attach(surface, hits) {
+  function attach(surface, ship, patch) {
     s.cabinReady = true
     ground = surface(hatch.x, hatch.z)
     base = ground - roof
-    s.feet = traversal(surface, reduced, (side) => sound('step', side), hits)
+    s.feet = traversal(surface, reduced, (side) => sound('step', side), ship?.scars)
+    s.kit = serviceKit(s.feet, surface, ship, patch, sound)
   }
   if (height) attach(height)
   let from = { ...pose },
@@ -96,6 +98,7 @@ export function sequence(height, reduced, sound) {
         break
       case 'deck':
         if (s.feet.nearHatch && !s.feet.goal) start('board')
+        else s.kit.start(pose)
         break
       case 'landed':
         start('stow')
@@ -107,6 +110,7 @@ export function sequence(height, reduced, sound) {
   }
   function back() {
     if (s.phase === 'deck') {
+      s.kit.cancel()
       if (s.feet.goal === hatch) {
         recalled = false
         s.feet.stop()
@@ -128,6 +132,7 @@ export function sequence(height, reduced, sound) {
   function recover() {
     recalled = true
     if (s.phase === 'deck') {
+      s.kit.cancel()
       if (s.feet.nearHatch) start('board')
       else if (s.feet.goal !== hatch) s.feet.guide(hatch)
     } else back()
@@ -190,7 +195,7 @@ export function sequence(height, reduced, sound) {
       sound('deckStep')
     }
   }
-  function advance(dt, x, z, boost) {
+  function advance(dt, x, z, boost, up, brake) {
     const prev = s.time
     s.time += dt
     s.clock += dt
@@ -279,8 +284,15 @@ export function sequence(height, reduced, sound) {
         }
         break
       case 'deck': {
-        if (x || z) recalled = false
-        s.feet.walk(dt, x, z, boost, pose, s.lift < 1 && s.outer > 0)
+        const flight = s.feet.flight
+        const flying = flight.active
+        if (Math.hypot(x, z) > 0.04 || (flying && (up || brake))) {
+          recalled = false
+          s.kit.cancel()
+        }
+        s.feet.walk(dt, x, z, boost, pose, s.lift < 1 && s.outer > 0, up, brake)
+        if (flying && !flight.active) sound('boots')
+        s.kit.tick(dt, pose)
         if (recalled && !s.feet.moving) {
           if (s.feet.nearHatch) start('board')
           else recalled = false
@@ -288,7 +300,7 @@ export function sequence(height, reduced, sound) {
         }
         // Leave the platform as a pressure plug until both boots are
         // off the cover. Retraction and closure run in that order.
-        const away = distance(s.feet.p, hatch) > 1.62
+        const away = distance(s.feet.p, hatch) > 1.62 || flight.altitude > 1.72
         if (!away && s.lift === 1) break
         if (s.lift > 0.82) s.lift = Math.max(0.82, s.lift - dt * 0.53)
         else s.outer = Math.max(0, s.outer - dt * 1.25)
@@ -349,6 +361,7 @@ export function sequence(height, reduced, sound) {
     attach,
     recover,
     look(dx, dy) {
+      if (s.kit?.work) return
       turning = false
       if (reduced && !['ride', 'return', 'suit', 'stow'].includes(s.phase)) s.blind = 0
       s.feet?.look()
@@ -358,14 +371,29 @@ export function sequence(height, reduced, sound) {
     guide() {
       if (s.phase === 'deck') {
         recalled = false
+        s.kit.cancel()
         s.feet.guide(windowStop)
       }
     },
-    tick(dt, x = 0, z = 0, boost = false) {
+    boots() {
+      if (s.phase !== 'deck') return
+      s.kit.cancel()
+      recalled = false
+      const f = s.feet.flight
+      if (!f.active) sound('release')
+      s.feet.boots()
+      if (f.target) sound('radio')
+    },
+    locate() {
+      if (s.phase !== 'deck' || !s.kit.remaining()) return
+      recalled = false
+      s.kit.locate()
+    },
+    tick(dt, x = 0, z = 0, boost = false, up = 0, brake = false) {
       const c = Math.cos(pose.yaw),
         sn = Math.sin(pose.yaw)
       for (let t = 0; t < dt; t += 1 / 30)
-        advance(Math.min(1 / 30, dt - t), x * c + z * sn, z * c - x * sn, boost)
+        advance(Math.min(1 / 30, dt - t), x * c + z * sn, z * c - x * sn, boost, up, brake)
       s.recalled = recalled
     },
   })

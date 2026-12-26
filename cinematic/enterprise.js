@@ -256,9 +256,8 @@ export function* assembleShip(live = null) {
   // Paired inspection windows, hatch locks, seam strips and warm
   // floodlight banks. The rows are on the actual sloped surfaces.
   yield
-  const details = live?.fittings?.({ seal, rim, carbon, alloy, chrome, gold, light })
   for (let i = 0; i < 24; i++) {
-    if (details && i % 6 === 0) yield
+    if (live?.eva && i % 6 === 0) yield
     const a = (i * tau) / 24
     const frame = group(g, 0, 0, 0, a)
     for (const [z, y, slope, w, num] of [
@@ -273,12 +272,6 @@ export function* assembleShip(live = null) {
       const s = Math.sign(y)
       const row = group(frame, 0, y, z)
       row.rotation.x = slope
-      if (details && y > 0) {
-        details.bank(row, w, num, (j) =>
-          (j * 3 + i * 7 + num) % 5 === 0 ? rim : (j * i) % 3 ? light : amber,
-        )
-        continue
-      }
       box(row, alloy, w * num * 1.39 + 0.21, 0.072, 0.307, 0, 0, 0)
       box(row, carbon, w * num * 1.39 + 0.076, 0.035, 0.205, 0, s * 0.039, 0)
       for (let j = 0; j < num; j++) {
@@ -302,10 +295,6 @@ export function* assembleShip(live = null) {
         const s = Math.sign(y)
         const fitting = group(frame, 0, y, 21.83)
         fitting.rotation.x = s * 0.09
-        if (details && y > 0) {
-          details.cover(fitting)
-          continue
-        }
         box(fitting, rim, 0.89, 0.119, 0.72, 0, 0, 0)
         box(fitting, alloy, 0.714, 0.062, 0.627, 0, s * 0.078, 0)
         box(fitting, carbon, 0.429, 0.072, 0.42, 0, s * 0.114, 0)
@@ -322,17 +311,13 @@ export function* assembleShip(live = null) {
   for (const sign of [-1, 1]) {
     for (let j = 0; j < 3; j++) {
       const shoe = group(g, 0, 0, 0, Math.PI + sign * (0.138 + j * 0.322))
-      if (details) details.lamp(shoe)
-      else {
-        box(shoe, alloy, 0.443, 0.127, 0.599, 0, 3.477, 8.79)
-        box(shoe, seal, 0.349, 0.116, 0.342, 0, 3.513, 8.922)
-        box(shoe, light, 0.253, 0.044, 0.119, 0, 3.584, 9.049)
-      }
+      box(shoe, alloy, 0.443, 0.127, 0.599, 0, 3.477, 8.79)
+      box(shoe, seal, 0.349, 0.116, 0.342, 0, 3.513, 8.922)
+      box(shoe, light, 0.253, 0.044, 0.119, 0, 3.584, 9.049)
       lamp(shoe, light, 0, 3.578, 9.128, 0.044, 0.417)
     }
   }
   // Upper command superstructure and lower planetary sensor dome.
-  if (details) yield* details.finish(g)
   loft(
     g,
     hull,

@@ -9,7 +9,7 @@ import { driftNacelle } from './nacelle.js'
 import { shellHeight } from '../layout.js'
 import { commandDeck } from './command-deck.js'
 import { fracture } from './fracture.js'
-import { bridgeSkin } from './bridge-skin.js'
+import { bridgeSkin, exteriorLight, pressureGlass } from './bridge-skin.js'
 
 // Both ships, all projectiles and the debris field occupy the same space
 // used by the glass. The orbit camera renders directly to the canvas in
@@ -61,12 +61,11 @@ export function* orbitView(renderer, scene, uniforms) {
         return texture2D(cabinView,gl_FragCoord.xy/cabinSize).rgb;
       }
       const float PI=3.14159265;
+      ${pressureGlass}
       ${fracture}
       void main(){
-        vec3 tint=vec3(.025,.07,.118)+.046*P.y;
         vec2 glass=vec2(P.x,P.y/${shellHeight});
-        float crush=exp(-6.*min(abs(glass.y-.36),abs(glass.y-3.03)));
-        tint*=1.-.83*crush;
+        vec3 tint=glassTint(P.y,glass.y);
         vec3 color=fracturedGlass(tint,tint,glass);
         gl_FragColor=vec4(color,opacity);
       }`,
@@ -151,6 +150,7 @@ export function* orbitView(renderer, scene, uniforms) {
           ${bowPaint}
           #endif
           const float shellHeight = ${shellHeight};
+          ${exteriorLight}
           ${bridgeSkin}
           void main(){
             // The full-size room occupies the centre until the camera clears
@@ -176,18 +176,7 @@ export function* orbitView(renderer, scene, uniforms) {
               albedo*=1.+mask*(1.5*dry-.19*band-.62*lane);
               albedo=mix(albedo,vec3(.5,.066,.036),mask*paintLine*.89);
             }
-            vec3 col=sqrt(max(vec3(.0),albedo))*(vec3(.051,.084,.141)+max(0.,dot(n,key))*vec3(.39,.46,.57)
-                        +max(0.,dot(n,rim))*vec3(.2,.16,.16));
-            float limb=pow(max(0.,dot(n,normalize(vec3(-.14,.92,-.32)))),6.);
-            col*=.69+.31*limb;
-            col+=vec3(.42,.58,.74)*pow(max(0.,dot(reflect(-v,n),normalize(vec3(.57,.38,-.73)))),28.);
-            col+=vec3(.051,.091,.153)*exp(-abs(abs(P.x)-33.)*.13-abs(P.z-82.)*.051);
-            float f=pow(1.-clamp(dot(n,v),0.,1.),3.);
-            vec3 ref=reflect(-v,n);
-            col+=vec3(.44,.67,.98)*(.29*f+pow(max(0.,dot(ref,key)),34.)*.71);
-            col+=vec3(.98,.48,.29)*pow(max(0.,dot(ref,rim)),24.)*metal*.73;
-            col+=vec3(.191,.065,.039)*max(0.,-n.y)*(.56+.51*f);
-            if(emission>0.)col=mix(col,pigment*(.97+.49*emission),min(1.,emission));
+            vec3 col=exteriorLight(P,n,v,key,rim,albedo,pigment,metal,emission);
             if(collector){
               // A dying collector seen over the dish. Use the normal of
               // the tilted glass for concentric ribs and radial vanes.

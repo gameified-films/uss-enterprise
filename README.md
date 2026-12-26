@@ -13,9 +13,11 @@ Step out of the turbolift, explore the stations and take the captain’s chair i
 1. Choose **Enter bridge** and press **T** for the port airlock. If you’re already on the bridge, press **9** first to return to the turbolift. On touch screens choose **Views → Turbolift · Spacewalk** and tap **Spacewalk**. Wait for stable orbit if the ship is moving or in combat.
 2. Use **E** or tap each prompt to put on the suit, clip the tether, cycle the airlock and open the hatch. The platform rises through the upper port side of the saucer, facing the nacelles.
 3. Walk with **WASD** or the left thumb stick. Hold **Shift** to move faster. Look down to see your boots and lifeline. **B** guides you around to the bridge glass. You can look around on the way. Move to take over.
-4. Press **X** for a guided walk back, then **E** at the hatch to descend. Wait for cabin pressure before stowing the suit and returning to the bridge. You can also choose **Menu → Return to bridge** for a guided return through the airlock.
+4. Press **Z** or tap **Release boots** to fly. **W/S** apply thrust along your view and **A/D** strafe. Hold **Space** to rise, **C** to descend or **Q** to brake. You coast when you let go. On touch screens, use the stick and hold **Rise**, **Lower** or **Brake**. Press **Z** again to land on safe plating. The tether stays attached over the upper saucer and beyond the rim.
+5. After a battle, press **R** or tap **Find damage** to walk or fly to the closest repair point. Once your boots lock, press **E** to weld. Each completed weld restores the hull points lost to that hit. Move or press **E** again to cancel. Repeat for the remaining breaches and damage above the glass. Shorted bridge equipment is separate from hull repairs.
+6. Press **X** to walk or fly back, then **E** at the hatch to descend. Wait for cabin pressure before stowing the suit and returning to the bridge. You can also choose **Menu → Return to bridge** for a guided return through the airlock.
 
-Magnetic boots keep you on the hull. The airlock is an original addition for the game. The bridge height, saucer profile, current orbit and damage stay the same through the trip.
+The airlock is an original addition for the game. It replaces a fitting on the aft port side of the saucer. The exterior uses the original low bridge, curved glass and saucer profile.
 
 ## Kharon battle on dev-beta
 
@@ -50,7 +52,7 @@ Combat audio uses measurements of short effects from *Star Trek* (2009) and *Sta
 
 Dodge or boost before impact to protect the bridge. A heavy torpedo can overload a relay even when shields absorb the hit. Once shields fail, shots can tear up the bow, flanks and aft quarters or hit the bridge directly. Watch for falling panels, shorted consoles and cracks high on the glass. The damage stays in place as you walk around. You can keep giving orders until the hull reaches zero. Press **6** to see the hull damage at Engineering or **7** to look back at the rear stations.
 
-**After a win**, press **C** to navigate or **J** for a rematch. The ship keeps its remaining hull health, torn plating and bridge damage for the rest of the voyage. Retreating to Sol, visiting other systems and returning to Kharon all keep that damage. Only shields recharge, at five percentage points per second outside combat. Check both readings in the captain’s course panel before your next jump.
+**After a win**, press **C** to navigate or **J** for a rematch. The ship carries its remaining hull health, torn plating, completed repairs and bridge damage through retreats, jumps and rematches. Only shields recharge, at five percentage points per second outside combat. [Take a spacewalk](#spacewalk-on-dev-beta) to repair the hull in stable orbit. Check both readings in the captain’s course panel before your next jump.
 
 **At zero hull**, the ship loses propulsion and weapons. The warbird closes in and keeps firing. Watch the cracks spread across the forward glass. The final shot tears out a broad section of the windshield. The explosion crosses both flight consoles, throws sparks from the ceiling and scorches the deck. Red marks at the edges of your view fade as you drift away. You automatically grab a nearby armrest, rail, chair or console if one is within reach. The grip slips as loose panels and glass rush toward the breach. The cabin empties in 2.7 seconds and sound fades with the pressure.
 
